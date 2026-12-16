@@ -37,7 +37,13 @@ li.cur{background:#1f2c24}
 input[type=number],input[type=text]{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:10px;border:1px solid #2a352f;background:#0b0f0d;color:var(--ink)}
 label{display:block;margin:10px 0}
 [hidden]{display:none!important}
+#map{height:55vh;min-height:280px;border-radius:12px;background:#0b0f0d}
+.pin{background:var(--go);color:#062312;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font:800 13px/1 -apple-system,sans-serif}
+.pin.off{background:var(--warn)}
+button.rec{background:var(--bad);color:#fff;border:0}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 </head>
 <body>
 <header>
@@ -63,7 +69,7 @@ label{display:block;margin:10px 0}
   <button id="sayBtn" style="width:100%">もう一度読み上げ</button>
   <div class="card">
     <button id="addHereBtn" style="width:100%">新しい家：ここに1軒追加</button>
-    <p class="mute" id="addMsg">新しく配る家の前で押して、呼び方を一言。今の順番の中に入ります。やめた家は「家リスト」で削除してください。</p>
+    <p class="mute" id="addMsg">新しく配る家の前で、バイクを止めてから押してください。今の順番の中に入ります。やめた家は「家リスト」で削除してください。</p>
   </div>
   <p class="mute">画面は点けたままポケットへ。iPhoneの「自動ロック」を「なし」にしておくと確実です。</p>
 </section>
@@ -71,9 +77,15 @@ label{display:block;margin:10px 0}
 <!-- 家リスト / 登録 -->
 <section id="vList" hidden>
   <div class="card">
-    <button id="regBtn" class="big go">この場所を登録</button>
-    <p class="mute" id="regMsg">家の前で押して、すぐ呼び方を一言（例：「赤い屋根」）。しゃべらなければ番号になります。</p>
+    <button id="recBtn" class="big go">自動登録をはじめる</button>
+    <p class="mute" id="recMsg">押したら画面を点けたままポケットへ。いつも通り配るだけで、バイクが2秒止まった場所を順番に「1軒目、2軒目…」と登録します。画面には触らなくて大丈夫です。配り終わったら同じボタンで止めてください。</p>
   </div>
+  <div class="card">
+    <p class="mute" style="margin-top:0">家に帰ってから：地図の番号を押して、信号などで止まっただけの点は削除、名前を付けたい家は「名前」で直してください。</p>
+    <div id="map"></div>
+  </div>
+  <button id="regBtn" style="width:100%">止まっている今の場所を1軒登録（手動）</button>
+  <p class="mute" id="regMsg"></p>
   <p class="mute" id="countMsg"></p>
   <ol id="list"></ol>
 </section>
@@ -135,6 +147,7 @@ function startGPS() {
   watchId = navigator.geolocation.watchPosition(p => {
     pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
     updateSpeed(pos, p.timestamp, p.coords.speed);
+    recTick();
     $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m`;
     if (running) step();
     else renderDeliver();
@@ -158,6 +171,7 @@ const label = h => h.off ? `${h.name}、休み` : h.name;
 
 function startRun() {
   if (!H().length) { switchTab('list'); return; }
+  if (rec) toggleRec();
   running = true; idx = 0;
   visited = H().map(() => false); reached = H().map(() => false); announced = H().map(() => false);
   say('スタート'); keepAwake(); startGPS();
@@ -279,6 +293,74 @@ async function register(at, btn, msgEl) {
   renderList(); renderDeliver();
 }
 
+// ---------- 自動登録：バイクが止まった場所を順番に記録 ----------
+let rec = false, stopSince = 0, stopTaken = false;
+function recTick() {
+  if (!rec || !pos || pos.acc > 40) return;
+  const now = Date.now();
+  if (speed < 1.5) {
+    if (!stopSince) stopSince = now;
+    if (!stopTaken && now - stopSince >= 2000) {
+      stopTaken = true;
+      const last = H()[H().length - 1];
+      if (!last || dist(last, pos) >= 12) {
+        const n = H().length + 1;
+        H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
+        buzz(80); say(String(n));
+        $('recMsg').textContent = `${n}軒目を登録しました`;
+        renderList();
+      }
+    }
+  } else if (speed > 2.5) { stopSince = 0; stopTaken = false; }
+}
+function toggleRec() {
+  rec = !rec;
+  if (rec) {
+    if (running) stopRun();
+    stopSince = 0; stopTaken = false;
+    startGPS(); keepAwake(); say('自動登録スタート');
+    $('recBtn').textContent = '自動登録を止める'; $('recBtn').className = 'big rec';
+    $('recMsg').textContent = '登録中…ポケットに入れて、いつも通り配ってください。';
+  } else {
+    try { lock && lock.release(); } catch (e) {}
+    say(`登録おわり。${H().length}軒`);
+    $('recBtn').textContent = '自動登録をはじめる'; $('recBtn').className = 'big go';
+    $('recMsg').textContent = `${H().length}軒 登録されています。下の地図で余計な点を消してください。`;
+  }
+}
+
+// ---------- 地図 ----------
+let map = null, layer = null, fitted = -1;
+function renderMap() {
+  if (!window.L || $('vList').hidden) return;
+  if (!map) {
+    map = L.map('map', {zoomControl: true});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  layer.clearLayers();
+  const pts = H().map((h, i) => {
+    const m = L.marker([h.lat, h.lng], {icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1), iconSize: [28, 28]})});
+    m.on('click', () => openItem(i));
+    m.addTo(layer);
+    return [h.lat, h.lng];
+  });
+  if (pts.length > 1) L.polyline(pts, {color: '#3ccf7a', weight: 2, opacity: .6}).addTo(layer);
+  if (fitted !== pts.length) {   // 点の数が変わったときだけ全体を表示し直す
+    fitted = pts.length;
+    if (pts.length) map.fitBounds(pts, {padding: [30, 30], maxZoom: 18});
+    else map.setView(pos ? [pos.lat, pos.lng] : [35.68, 139.76], pos ? 17 : 5);
+  }
+  setTimeout(() => map.invalidateSize(), 60);
+}
+function openItem(i) {
+  renderList();
+  const li = $('list').children[i];
+  if (!li) return;
+  li.scrollIntoView({block: 'center', behavior: 'smooth'});
+  more(i);
+}
+
 function renderList() {
   const hs = H();
   $('countMsg').textContent = hs.length ? `${hs.length}軒（休みは押して切り替え）` : 'まだありません。配る順番どおりに登録してください。';
@@ -296,6 +378,7 @@ function renderList() {
       mk('…', () => more(i)));
     ol.append(li);
   });
+  renderMap();
 }
 function editName(i, el) {
   const inp = document.createElement('input'); inp.type = 'text'; inp.value = H()[i].name;
@@ -362,6 +445,7 @@ $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
 $('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
 $('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + label(h)); };
 $('regBtn').onclick = () => register(null, $('regBtn'), $('regMsg'));
+$('recBtn').onclick = toggleRec;
 $('addHereBtn').onclick = () => {
   if (!running) { $('addMsg').textContent = '配達中に使うボタンです。'; return; }
   register(idx, $('addHereBtn'), $('addMsg'));
@@ -369,7 +453,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-window.__test = {S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
+window.__test = {toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
