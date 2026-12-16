@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1512">
+<title>配達ナビ</title>
+<style>
+:root{--bg:#0f1512;--panel:#18211c;--ink:#eef3ef;--mute:#93a39a;--go:#3ccf7a;--warn:#ffb020;--bad:#ff5a4f;--off:#5d6b63}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Hiragino Sans",sans-serif;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));-webkit-user-select:none;user-select:none}
+header{display:flex;gap:8px;padding:12px 0}
+header button{flex:1}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid #2a352f;border-radius:12px;min-height:48px;padding:8px 12px}
+button.on{background:var(--go);color:#062312;border-color:var(--go);font-weight:700}
+button.big{width:100%;min-height:96px;font-size:24px;font-weight:700}
+button.go{background:var(--go);color:#062312;border:0}
+button.stop{background:var(--bad);color:#fff;border:0}
+.row{display:flex;gap:8px;margin:8px 0}
+.row>*{flex:1}
+.card{background:var(--panel);border-radius:16px;padding:16px;margin:12px 0}
+.mute{color:var(--mute);font-size:14px}
+#nextName{font-size:44px;font-weight:800;line-height:1.15;margin:4px 0;word-break:break-all}
+#nextName.off{color:var(--warn)}
+#dist{font-size:28px;font-weight:700}
+#alert{background:var(--bad);color:#fff;border-radius:16px;padding:16px;font-size:22px;font-weight:700}
+ol{padding:0;margin:0;list-style:none}
+li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #26302a}
+li .n{width:2.2em;color:var(--mute);text-align:right;flex:none}
+li .nm{flex:1;font-size:18px;overflow-wrap:anywhere}
+li.off .nm{color:var(--warn)}
+li.off .nm::after{content:"（休み）";font-size:14px}
+li button{min-height:44px;padding:6px 10px;font-size:14px;flex:none}
+li.cur{background:#1f2c24}
+input[type=number],input[type=text]{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:10px;border:1px solid #2a352f;background:#0b0f0d;color:var(--ink)}
+label{display:block;margin:10px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <button id="tabDeliver" class="on">配達</button>
+  <button id="tabList">家リスト</button>
+  <button id="tabSet">設定</button>
+</header>
+
+<!-- 配達 -->
+<section id="vDeliver">
+  <div id="alert" hidden></div>
+  <div class="card">
+    <div class="mute" id="nextLabel">次の家</div>
+    <div id="nextName">—</div>
+    <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
+    <div class="mute" id="gps">GPS待ち</div>
+  </div>
+  <button id="startBtn" class="big go">配達スタート</button>
+  <div class="row">
+    <button id="backBtn">◀ 1軒戻る</button>
+    <button id="fwdBtn">1軒進む ▶</button>
+  </div>
+  <button id="sayBtn" style="width:100%">もう一度読み上げ</button>
+  <div class="card">
+    <button id="addHereBtn" style="width:100%">新しい家：ここに1軒追加</button>
+    <p class="mute" id="addMsg">新しく配る家の前で押して、呼び方を一言。今の順番の中に入ります。やめた家は「家リスト」で削除してください。</p>
+  </div>
+  <p class="mute">画面は点けたままポケットへ。iPhoneの「自動ロック」を「なし」にしておくと確実です。</p>
+</section>
+
+<!-- 家リスト / 登録 -->
+<section id="vList" hidden>
+  <div class="card">
+    <button id="regBtn" class="big go">この場所を登録</button>
+    <p class="mute" id="regMsg">家の前で押して、すぐ呼び方を一言（例：「赤い屋根」）。しゃべらなければ番号になります。</p>
+  </div>
+  <p class="mute" id="countMsg"></p>
+  <ol id="list"></ol>
+</section>
+
+<!-- 設定 -->
+<section id="vSet" hidden>
+  <div class="card">
+    <label>何メートル手前で知らせる<input id="sAnn" type="number" inputmode="numeric"></label>
+    <label>家に着いたとみなす距離（メートル）<input id="sArr" type="number" inputmode="numeric"></label>
+    <label>読み上げの速さ（0.7〜1.5）<input id="sRate" type="number" step="0.1" inputmode="decimal"></label>
+  </div>
+  <div class="card">
+    <p class="mute">データはこのiPhoneのこのブラウザだけに保存されます。消えたときのために書き出しておけます。</p>
+    <div class="row"><button id="expBtn">書き出す</button><button id="impBtn">読み込む</button></div>
+    <input id="impFile" type="file" accept=".json,application/json" hidden>
+    <div class="row"><button id="clrBtn" class="stop">全部消す</button></div>
+  </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'haitatsu-v1';
+let S = {houses: [], ann: 70, arr: 20, rate: 1.1};
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+// ---------- 読み上げ ----------
+let jaVoice = null;
+const pickVoice = () => { jaVoice = speechSynthesis.getVoices().find(v => v.lang.startsWith('ja')) || null; };
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP'; if (jaVoice) u.voice = jaVoice;
+  u.rate = Math.min(1.5, Math.max(0.7, +S.rate || 1));
+  speechSynthesis.speak(u);
+}
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+
+// ---------- 距離 ----------
+function dist(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+// ---------- GPS ----------
+function updateSpeed(p, t, gpsSpeed) {
+  if (gpsSpeed != null && gpsSpeed >= 0) speed = gpsSpeed;
+  else if (lastFix && t > lastFix.t) speed = dist(lastFix, p) / ((t - lastFix.t) / 1000);
+  lastFix = {lat: p.lat, lng: p.lng, t};
+}
+let pos = null, watchId = null;
+function startGPS() {
+  if (watchId !== null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
+    updateSpeed(pos, p.timestamp, p.coords.speed);
+    $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m`;
+    if (running) step();
+    else renderDeliver();
+  }, err => {
+    $('gps').textContent = err.code === 1 ? '位置情報が許可されていません（設定 → Safari → 位置情報）' : 'GPSが取れません';
+  }, {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+}
+
+// ---------- 画面を点けたまま ----------
+let lock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
+
+// ---------- 配達ロジック ----------
+let running = false, idx = 0, visited = [], reached = [], announced = [];
+let speed = 0, lastFix = null;   // m/s
+const H = () => S.houses;
+const label = h => h.off ? `${h.name}、休み` : h.name;
+
+function startRun() {
+  if (!H().length) { switchTab('list'); return; }
+  running = true; idx = 0;
+  visited = H().map(() => false); reached = H().map(() => false); announced = H().map(() => false);
+  say('スタート'); keepAwake(); startGPS();
+  $('startBtn').textContent = '配達おわり'; $('startBtn').className = 'big stop';
+  $('alert').hidden = true;
+  step();
+}
+function stopRun() {
+  running = false;
+  try { lock && lock.release(); } catch (e) {}
+  $('startBtn').textContent = '配達スタート'; $('startBtn').className = 'big go';
+  renderDeliver();
+}
+function goTo(i, speak) {
+  idx = Math.max(0, Math.min(H().length, i));
+  if (idx < H().length) { visited[idx] = false; reached[idx] = false; announced[idx] = false; }
+  if (idx >= H().length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
+  if (speak) { announced[idx] = true; say('次、' + label(H()[idx])); }
+  renderDeliver();
+}
+
+function step() {
+  if (!running || !pos) { renderDeliver(); return; }
+  if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
+  const hs = H();
+  if (idx >= hs.length) return;
+
+  // 先の家（5軒先まで）に着いていたら、飛ばしたかもしれない
+  for (let j = idx + 1; j < Math.min(hs.length, idx + 6); j++) {
+    if (dist(pos, hs[j]) < S.arr && dist(pos, hs[j]) < dist(pos, hs[idx])) {
+      const missed = [];
+      for (let k = idx; k < j; k++) if (!visited[k] && !hs[k].off) missed.push(hs[k].name);
+      if (missed.length) warnMissed(missed);
+      idx = j; reached[j] = true; announced[j] = true;
+      if (speed < 2.5) visited[j] = true;
+      renderDeliver(); return;
+    }
+  }
+
+  const h = hs[idx], d = dist(pos, h);
+  if (!announced[idx] && d < S.ann) {
+    announced[idx] = true; buzz(200);
+    say('次、' + label(h));
+  }
+  // 家の近くでバイクがほぼ止まったら「配った」とみなす（走り抜けただけでは数えない）
+  if (d < S.arr) { reached[idx] = true; if (speed < 2.5) visited[idx] = true; }
+  // 家に近づいたあと離れたら次へ。止まらずに通り過ぎていたら知らせる
+  if (reached[idx] && d > Math.max(S.arr * 2, 35)) {
+    if (!visited[idx] && !h.off) warnMissed([h.name]);
+    idx++;
+    if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
+    // 次の家がもう近ければすぐ言う
+    if (dist(pos, hs[idx]) < S.ann) {
+      announced[idx] = true;
+      const msg = '次、' + label(hs[idx]);
+      if (visited[idx - 1] || hs[idx - 1].off) say(msg);
+      else setTimeout(() => say(msg), 3500);   // 警告を言い終わってから
+    }
+  }
+  renderDeliver();
+}
+function warnMissed(names) {
+  buzz([300, 150, 300, 150, 300]);
+  say('止まって。' + names.join('、') + '、飛ばしたかも');
+  $('alert').textContent = '飛ばしたかも：' + names.join('、') + '（タップで消す）';
+  $('alert').hidden = false;
+}
+
+function renderDeliver() {
+  const hs = H();
+  if (!hs.length) {
+    $('nextLabel').textContent = 'まだ家が登録されていません';
+    $('nextName').textContent = '家リストで登録';
+    $('nextName').className = ''; $('dist').textContent = ''; $('prog').textContent = '';
+    return;
+  }
+  const h = hs[Math.min(idx, hs.length - 1)];
+  $('nextLabel').textContent = running ? '次の家' : '最初の家';
+  $('nextName').textContent = h.name + (h.off ? '（休み）' : '');
+  $('nextName').className = h.off ? 'off' : '';
+  $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
+  $('prog').textContent = `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
+}
+
+// ---------- 登録 ----------
+function listen(ms) {
+  return new Promise(res => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return res('');
+    let done = false, text = '';
+    const r = new SR(); r.lang = 'ja-JP'; r.interimResults = false; r.maxAlternatives = 1;
+    const fin = () => { if (done) return; done = true; try { r.stop(); } catch (e) {} res(text.trim()); };
+    r.onresult = e => { text = e.results[0][0].transcript; fin(); };
+    r.onerror = fin; r.onend = fin;
+    try { r.start(); } catch (e) { fin(); }
+    setTimeout(fin, ms);
+  });
+}
+// at: 入れる位置（省略で最後）。配達中に足した家は「今ここで配った」扱いにする
+async function register(at, btn, msgEl) {
+  startGPS();
+  if (!pos) { msgEl.textContent = 'GPS待ちです。数秒してからもう一度押してください。'; say('GPS待ち'); return; }
+  const here = {lat: pos.lat, lng: pos.lng};
+  if (at == null || at > H().length) at = H().length;
+  const n = at + 1;
+  btn.disabled = true;
+  msgEl.textContent = '呼び方をどうぞ…';
+  buzz(80);
+  const name = await listen(4000);
+  const h = {lat: here.lat, lng: here.lng, name: name || `新しい家${n}`, off: false};
+  H().splice(at, 0, h); save();
+  if (running) {
+    visited.splice(at, 0, true); reached.splice(at, 0, true); announced.splice(at, 0, true);
+    if (at <= idx) idx = at;   // 今いる家を「次」にして、離れたら元の次の家へ進む
+  }
+  btn.disabled = false;
+  msgEl.textContent = `${n}軒目に「${h.name}」を追加しました`;
+  say(`${n}軒目に、${h.name}、を追加`);
+  renderList(); renderDeliver();
+}
+
+function renderList() {
+  const hs = H();
+  $('countMsg').textContent = hs.length ? `${hs.length}軒（休みは押して切り替え）` : 'まだありません。配る順番どおりに登録してください。';
+  const ol = $('list'); ol.textContent = '';
+  hs.forEach((h, i) => {
+    const li = document.createElement('li');
+    if (h.off) li.className = 'off';
+    if (running && i === idx) li.classList.add('cur');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = h.name;
+    const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
+    li.append(n, nm,
+      mk(h.off ? '配る' : '休み', () => { h.off = !h.off; save(); renderList(); renderDeliver(); }),
+      mk('名前', () => editName(i, nm)),
+      mk('…', () => more(i)));
+    ol.append(li);
+  });
+}
+function editName(i, el) {
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = H()[i].name;
+  el.replaceWith(inp); inp.focus();
+  const done = () => { const v = inp.value.trim(); if (v) { H()[i].name = v; save(); } renderList(); };
+  inp.onblur = done; inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+}
+let pendingDel = -1;
+function more(i) {
+  const li = $('list').children[i];
+  const box = document.createElement('div'); box.className = 'row'; box.style.width = '100%';
+  const b1 = document.createElement('button'); b1.textContent = '今の場所に直す';
+  b1.onclick = () => { if (pos) { H()[i].lat = pos.lat; H()[i].lng = pos.lng; save(); say('直しました'); } renderList(); };
+  const b2 = document.createElement('button'); b2.textContent = '削除'; b2.className = 'stop';
+  b2.onclick = () => {
+    if (pendingDel !== i) { pendingDel = i; b2.textContent = 'もう一度押すと削除'; return; }
+    pendingDel = -1; H().splice(i, 1); save(); renderList(); renderDeliver();
+  };
+  const b4 = document.createElement('button'); b4.textContent = '今の場所をこの前に追加';
+  b4.onclick = () => register(i, b4, $('regMsg'));
+  const b3 = document.createElement('button'); b3.textContent = '閉じる'; b3.onclick = renderList;
+  box.style.flexWrap = 'wrap';
+  box.append(b1, b4, b2, b3);
+  li.after(box);
+}
+
+// ---------- 設定 ----------
+function bindNum(id, key) {
+  $(id).value = S[key];
+  $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { S[key] = v; save(); } $(id).value = S[key]; };
+}
+bindNum('sAnn', 'ann'); bindNum('sArr', 'arr'); bindNum('sRate', 'rate');
+$('expBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json'; a.click();
+};
+$('impBtn').onclick = () => $('impFile').click();
+$('impFile').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
+  } catch (err) {}
+};
+let clrArm = false;
+$('clrBtn').onclick = () => {
+  if (!clrArm) { clrArm = true; $('clrBtn').textContent = 'もう一度押すと全部消えます'; return; }
+  clrArm = false; S.houses = []; save(); $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
+};
+
+// ---------- タブ ----------
+function switchTab(t) {
+  [['deliver', 'vDeliver', 'tabDeliver'], ['list', 'vList', 'tabList'], ['set', 'vSet', 'tabSet']].forEach(([k, v, b]) => {
+    $(v).hidden = k !== t; $(b).className = k === t ? 'on' : '';
+  });
+  if (t === 'list') { startGPS(); renderList(); }
+}
+$('tabDeliver').onclick = () => switchTab('deliver');
+$('tabList').onclick = () => switchTab('list');
+$('tabSet').onclick = () => switchTab('set');
+
+$('startBtn').onclick = () => running ? stopRun() : startRun();
+$('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
+$('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
+$('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + label(h)); };
+$('regBtn').onclick = () => register(null, $('regBtn'), $('regMsg'));
+$('addHereBtn').onclick = () => {
+  if (!running) { $('addMsg').textContent = '配達中に使うボタンです。'; return; }
+  register(idx, $('addHereBtn'), $('addMsg'));
+};
+$('alert').onclick = () => { $('alert').hidden = true; };
+
+renderDeliver();
+window.__test = {S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
+}
+</script>
+</body>
+</html>
