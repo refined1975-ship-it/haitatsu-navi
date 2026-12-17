@@ -331,35 +331,26 @@ async function register(at, btn, msgEl) {
 }
 
 // ---------- 自動登録：バイクが止まった場所を順番に記録 ----------
-let rec = false, stopSince = 0, stopTaken = false, stopAt = null, cand = null;
-// 止まって2秒たった場所を「候補」にし、走り出したときに登録する。
-// 長く止まっていた場所（信号待ちなど、20秒より長い）は登録しない。
+let rec = false, stopSince = 0, stopTaken = false, stopAt = null;
 // 止まった場所から6m以上動いたら、ゆっくり動いていても「別の停車」とみなす（隣どうしの家のため）
-const MAX_STOP = 20000;
-function commitCand() {
-  if (!cand) return;
-  const c = cand; cand = null;
-  const dur = Date.now() - c.since;
-  if (dur > MAX_STOP) { $('recMsg').textContent = `${Math.round(dur / 1000)}秒止まっていた場所は、信号待ちとみなして登録しませんでした`; return; }
-  const last = H()[H().length - 1];
-  if (last && dist(last, c) < 5) return;
-  const n = H().length + 1;
-  H().push({lat: c.lat, lng: c.lng, name: `${n}軒目`, off: false}); save();
-  buzz(80); say(String(n));
-  $('recMsg').textContent = `${n}軒目を登録しました`;
-  renderList();
-}
 function recTick() {
   if (!rec || !pos || pos.acc > 40) return;
   const now = Date.now();
-  if (stopTaken && stopAt && dist(stopAt, pos) >= 6) { commitCand(); stopSince = 0; stopTaken = false; }
+  if (stopTaken && stopAt && dist(stopAt, pos) >= 6) { stopSince = 0; stopTaken = false; }
   if (speed < 1.5) {
     if (!stopSince) stopSince = now;
     if (!stopTaken && now - stopSince >= 2000) {
       stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};
-      cand = {lat: pos.lat, lng: pos.lng, since: stopSince};
+      const last = H()[H().length - 1];
+      if (!last || dist(last, pos) >= 5) {
+        const n = H().length + 1;
+        H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
+        buzz(80); say(String(n));
+        $('recMsg').textContent = `${n}軒目を登録しました`;
+        renderList();
+      }
     }
-  } else if (speed > 2.5) { commitCand(); stopSince = 0; stopTaken = false; }
+  } else if (speed > 2.5) { stopSince = 0; stopTaken = false; }
 }
 // ---------- 振って登録／振って「配った」 ----------
 // iPhoneは動きセンサーの許可が要る（ボタンを押したときに聞く）
@@ -389,7 +380,7 @@ function onShake() {
   if (rec) {
     const n = H().length + 1;
     H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
-    stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng}; cand = null;   // 同じ停車で二重に登録しない
+    stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};   // 同じ停車で二重に登録しない
     buzz(80); say(String(n));
     $('recMsg').textContent = `${n}軒目を登録しました（ふって登録）`;
     renderList();
@@ -408,12 +399,11 @@ function toggleRec() {
   rec = !rec;
   if (rec) {
     if (running) stopRun();
-    stopSince = 0; stopTaken = false; cand = null;
+    stopSince = 0; stopTaken = false;
     startGPS(); keepAwake(); say('自動登録スタート');
     $('recBtn').textContent = '自動登録を止める'; $('recBtn').className = 'big rec';
     $('recMsg').textContent = '登録中…ポケットに入れて、いつも通り配ってください。';
   } else {
-    commitCand();
     try { lock && lock.release(); } catch (e) {}
     say(`登録おわり。${H().length}軒`);
     $('recBtn').textContent = '自動登録をはじめる'; $('recBtn').className = 'big go';
