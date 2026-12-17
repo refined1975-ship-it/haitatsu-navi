@@ -154,7 +154,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月18日-6';
+const VERSION = '12月18日-7';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -460,7 +460,12 @@ function renderMap() {
   if (!window.L || $('vList').hidden) return;
   if (!map) {
     map = L.map('map', {zoomControl: true});
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+    // 国土地理院の地図（Macで直接ファイルを開いても表示される）。右上で航空写真に切り替えられる
+    const gsi = (id, ext, maxN) => L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext}`,
+      {maxZoom: 20, maxNativeZoom: maxN, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'});
+    const std = gsi('std', 'png', 18), photo = gsi('seamlessphoto', 'jpg', 18);
+    std.addTo(map);
+    L.control.layers({'地図': std, '航空写真': photo}, null, {collapsed: false}).addTo(map);
     layer = L.layerGroup().addTo(map);
     // 地図の何もないところを押すと「ここに家を追加」
     map.on('click', e => {
@@ -481,7 +486,7 @@ function renderMap() {
   if (pts.length > 1) L.polyline(pts, {color: '#3ccf7a', weight: 2, opacity: .6}).addTo(layer);
   if (fitted !== pts.length) {   // 点の数が変わったときだけ全体を表示し直す
     fitted = pts.length;
-    if (pts.length) map.fitBounds(pts, {padding: [30, 30], maxZoom: 18});
+    if (pts.length) map.fitBounds(pts, {padding: [30, 30], maxZoom: 19});
     else map.setView(pos ? [pos.lat, pos.lng] : [35.68, 139.76], pos ? 17 : 5);
   }
   setTimeout(() => map.invalidateSize(), 60);
