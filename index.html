@@ -352,6 +352,49 @@ function recTick() {
     }
   } else if (speed > 2.5) { stopSince = 0; stopTaken = false; }
 }
+// ---------- 振って登録／振って「配った」 ----------
+// iPhoneは動きセンサーの許可が要る（ボタンを押したときに聞く）
+let motionOK = false, peaks = [], lastShake = 0;
+function askMotion() {
+  if (motionOK) return;
+  const D = window.DeviceMotionEvent;
+  if (D && typeof D.requestPermission === 'function') {
+    D.requestPermission().then(r => { if (r === 'granted') listenMotion(); }).catch(() => {});
+  } else listenMotion();
+}
+function listenMotion() {
+  if (motionOK) return; motionOK = true;
+  window.addEventListener('devicemotion', e => {
+    const a = e.acceleration && e.acceleration.x != null ? e.acceleration : null;
+    if (!a) return;
+    const g = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    const now = Date.now();
+    if (g > 18 && (!peaks.length || now - peaks[peaks.length - 1] > 120)) peaks.push(now);
+    peaks = peaks.filter(t => now - t < 1200);
+    // 1.2秒以内に強く3回ふったら1回とみなす（段差の揺れでは反応しにくく）
+    if (peaks.length >= 3 && now - lastShake > 2000) { lastShake = now; peaks = []; onShake(); }
+  });
+}
+function onShake() {
+  if (!pos) { say('GPS待ち'); return; }
+  if (rec) {
+    const n = H().length + 1;
+    H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
+    stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};   // 同じ停車で二重に登録しない
+    buzz(80); say(String(n));
+    $('recMsg').textContent = `${n}軒目を登録しました（ふって登録）`;
+    renderList();
+  } else if (running && idx < H().length) {
+    const hs = H();
+    visited[idx] = true; reached[idx] = true;
+    dStopAt = {lat: pos.lat, lng: pos.lng};                    // 同じ停車で次の家まで数えない
+    buzz(80);
+    idx = nextIdx(idx + 1);
+    if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
+    announced[idx] = true; say('次、' + label(hs[idx]));
+    renderDeliver();
+  }
+}
 function toggleRec() {
   rec = !rec;
   if (rec) {
@@ -479,12 +522,12 @@ $('tabDeliver').onclick = () => switchTab('deliver');
 $('tabList').onclick = () => switchTab('list');
 $('tabSet').onclick = () => switchTab('set');
 
-$('startBtn').onclick = () => running ? stopRun() : startRun();
+$('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
 $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
 $('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
 $('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + label(h)); };
 $('regBtn').onclick = () => register(null, $('regBtn'), $('regMsg'));
-$('recBtn').onclick = toggleRec;
+$('recBtn').onclick = () => { askMotion(); toggleRec(); };
 $('addHereBtn').onclick = () => {
   if (!running) { $('addMsg').textContent = '配達中に使うボタンです。'; return; }
   register(idx, $('addHereBtn'), $('addMsg'));
@@ -492,7 +535,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-window.__test = {toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
+window.__test = {shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
