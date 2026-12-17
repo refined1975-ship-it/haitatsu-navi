@@ -50,6 +50,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
   <button id="tabDeliver" class="on">配達</button>
   <button id="tabList">家リスト</button>
   <button id="tabSet">設定</button>
+  <span id="ver" style="margin-left:auto;align-self:center;font-size:12px;opacity:.6"></span>
 </header>
 
 <!-- 配達 -->
@@ -153,7 +154,22 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月18日-4';
+const VERSION = '12月18日-5';
+// 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
+// 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
+$('ver').textContent = '版 ' + VERSION;
+async function checkUpdate() {
+  try {
+    const t = await (await fetch(location.pathname + '?v=' + Date.now(), {cache: 'no-store'})).text();
+    const m = t.match(/const VERSION = '([^']+)'/);
+    if (!m || m[1] === VERSION) return;
+    const want = '?v=' + encodeURIComponent(m[1]);
+    if (!running && !rec && location.search !== want) { location.replace(location.pathname + want); return; }
+    $('ver').textContent = '新しい版あり（終わったら開き直す）';
+  } catch (e) {}
+}
+setTimeout(checkUpdate, 1500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 function startGPS() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(p => {
