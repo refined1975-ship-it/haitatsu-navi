@@ -223,12 +223,17 @@ function step() {
     }
     if (k >= 0) {
       dStopAt = {lat: pos.lat, lng: pos.lng};
-      visited[k] = true; reached[k] = true; buzz(80);
+      // 同じ場所（5m以内）に続けて登録した家は、1回止まれば全部「配った」にする（1か所で何軒も配るとき）
+      let a = k, z = k;
+      while (a - 1 >= idx && dist(hs[a - 1], hs[k]) < 5) a--;
+      while (z + 1 < hs.length && dist(hs[z + 1], hs[k]) < 5) z++;
+      for (let m = a; m <= z; m++) { visited[m] = true; reached[m] = true; }
+      buzz(80);
       const missed = [];
-      for (let m = idx; m < k; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
+      for (let m = idx; m < a; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
       if (missed.length) warnMissed(missed);
-      for (let m = idx; m < k; m++) visited[m] = true;
-      idx = nextIdx(k + 1);
+      for (let m = idx; m < a; m++) visited[m] = true;
+      idx = nextIdx(z + 1);
       announceNext(missed.length > 0);
       renderDeliver(); return;
     }
