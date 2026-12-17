@@ -172,7 +172,7 @@ const label = h => h.off ? `${h.name}、休み` : h.name;
 function startRun() {
   if (!H().length) { switchTab('list'); return; }
   if (rec) toggleRec();
-  running = true; idx = 0;
+  running = true; idx = 0; dStopAt = null;
   visited = H().map(() => false); reached = H().map(() => false); announced = H().map(() => false);
   say('スタート'); keepAwake(); startGPS();
   $('startBtn').textContent = '配達おわり'; $('startBtn').className = 'big stop';
@@ -193,43 +193,80 @@ function goTo(i, speak) {
   renderDeliver();
 }
 
+// 停車の区切り：速くなったか、止まった場所から6m以上動いたら次の停車
+let dStopAt = null;
+function nextIdx(from) { let i = from; while (i < H().length && visited[i]) i++; return i; }
+function announceNext(afterWarn) {
+  const hs = H();
+  if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return false; }
+  if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
+    announced[idx] = true;
+    const msg = '次、' + label(hs[idx]);
+    if (afterWarn) setTimeout(() => say(msg), 3500); else say(msg);
+  }
+  return true;
+}
 function step() {
   if (!running || !pos) { renderDeliver(); return; }
   if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
   const hs = H();
   if (idx >= hs.length) return;
 
-  // 先の家（5軒先まで）に着いていたら、飛ばしたかもしれない
-  for (let j = idx + 1; j < Math.min(hs.length, idx + 6); j++) {
-    if (dist(pos, hs[j]) < S.arr && dist(pos, hs[j]) < dist(pos, hs[idx])) {
+  // 停車したら、近くのまだ配っていない家（今の家から5軒先まで）のうち一番近い1軒を「配った」にする。
+  // 家どうしが近くても、止まるたびに1軒ずつ数える
+  if (dStopAt && (speed > 2.5 || dist(dStopAt, pos) >= 6)) dStopAt = null;
+  if (speed < 1.5 && !dStopAt) {
+    let k = -1, best = Infinity;
+    for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
+      const dj = dist(pos, hs[j]);
+      if (!visited[j] && !hs[j].off && dj < S.arr && dj < best) { best = dj; k = j; }
+    }
+    if (k >= 0) {
+      dStopAt = {lat: pos.lat, lng: pos.lng};
+      visited[k] = true; reached[k] = true; buzz(80);
       const missed = [];
-      for (let k = idx; k < j; k++) if (!visited[k] && !hs[k].off) missed.push(hs[k].name);
+      for (let m = idx; m < k; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
       if (missed.length) warnMissed(missed);
-      idx = j; reached[j] = true; announced[j] = true;
-      if (speed < 2.5) visited[j] = true;
+      for (let m = idx; m < k; m++) visited[m] = true;
+      idx = nextIdx(k + 1);
+      announceNext(missed.length > 0);
       renderDeliver(); return;
     }
   }
 
   const h = hs[idx], d = dist(pos, h);
+  // 今の家から離れていて、先の家（5軒先まで）を走り抜けていたら、飛ばしたかもしれない
+  if (d > S.arr) {
+    for (let j = idx + 1; j < Math.min(hs.length, idx + 6); j++) {
+      if (dist(pos, hs[j]) < S.arr / 2) {
+        const missed = [];
+        for (let m = idx; m < j; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
+        if (missed.length) warnMissed(missed);
+        for (let m = idx; m < j; m++) visited[m] = true;
+        idx = j; reached[j] = true; announced[j] = true;
+        renderDeliver(); return;
+      }
+    }
+  }
+
   if (!announced[idx] && d < S.ann) {
     announced[idx] = true; buzz(200);
     say('次、' + label(h));
   }
-  // 家の近くでバイクがほぼ止まったら「配った」とみなす（走り抜けただけでは数えない）
-  if (d < S.arr) { reached[idx] = true; if (speed < 2.5) visited[idx] = true; }
-  // 家に近づいたあと離れたら次へ。止まらずに通り過ぎていたら知らせる
+  // 休みの家は止まらなくていいので、近くまで来たら次の家へ
+  if (h.off && d < S.arr) {
+    visited[idx] = true; idx = nextIdx(idx + 1);
+    if (announceNext(false)) renderDeliver();
+    return;
+  }
+  if (d < S.arr) reached[idx] = true;
+  // 家に近づいたのに止まらずに離れたら知らせて次へ
   if (reached[idx] && d > Math.max(S.arr * 2, 35)) {
-    if (!visited[idx] && !h.off) warnMissed([h.name]);
-    idx++;
-    if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
-    // 次の家がもう近ければすぐ言う
-    if (dist(pos, hs[idx]) < S.ann) {
-      announced[idx] = true;
-      const msg = '次、' + label(hs[idx]);
-      if (visited[idx - 1] || hs[idx - 1].off) say(msg);
-      else setTimeout(() => say(msg), 3500);   // 警告を言い終わってから
-    }
+    const warn = !visited[idx] && !h.off;
+    if (warn) warnMissed([h.name]);
+    visited[idx] = true;
+    idx = nextIdx(idx + 1);
+    if (!announceNext(warn)) return;
   }
   renderDeliver();
 }
@@ -294,16 +331,18 @@ async function register(at, btn, msgEl) {
 }
 
 // ---------- 自動登録：バイクが止まった場所を順番に記録 ----------
-let rec = false, stopSince = 0, stopTaken = false;
+let rec = false, stopSince = 0, stopTaken = false, stopAt = null;
+// 止まった場所から6m以上動いたら、ゆっくり動いていても「別の停車」とみなす（隣どうしの家のため）
 function recTick() {
   if (!rec || !pos || pos.acc > 40) return;
   const now = Date.now();
+  if (stopTaken && stopAt && dist(stopAt, pos) >= 6) { stopSince = 0; stopTaken = false; }
   if (speed < 1.5) {
     if (!stopSince) stopSince = now;
     if (!stopTaken && now - stopSince >= 2000) {
-      stopTaken = true;
+      stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};
       const last = H()[H().length - 1];
-      if (!last || dist(last, pos) >= 12) {
+      if (!last || dist(last, pos) >= 5) {
         const n = H().length + 1;
         H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
         buzz(80); say(String(n));
