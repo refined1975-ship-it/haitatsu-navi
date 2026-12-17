@@ -154,7 +154,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月18日-5';
+const VERSION = '12月18日-6';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -566,10 +566,16 @@ function bindNum(id, key) {
   $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { S[key] = v; save(); } $(id).value = S[key]; };
 }
 bindNum('sAnn', 'ann'); bindNum('sArr', 'arr'); bindNum('sRate', 'rate');
-$('expBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json'; a.click();
+// iPhoneでは共有メニューが出るので、AirDropでそのままMacへ送れる
+$('expBtn').onclick = async () => {
+  const name = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json';
+  const text = JSON.stringify(S, null, 1);
+  try {
+    const f = new File([text], name, {type: 'application/json'});
+    if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f]}); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = name; a.click();
 };
 $('impBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async e => {
