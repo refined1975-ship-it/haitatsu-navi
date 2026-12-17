@@ -38,7 +38,7 @@ input[type=number],input[type=text]{font:inherit;font-size:16px;width:100%;paddi
 label{display:block;margin:10px 0}
 [hidden]{display:none!important}
 #map{height:55vh;min-height:280px;border-radius:12px;background:#0b0f0d}
-.pin{background:var(--go);color:#062312;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font:800 13px/1 -apple-system,sans-serif}
+.pin{background:var(--go);color:#062312;border:2px solid #fff;border-radius:14px;display:grid;place-items:center;font:800 13px/1 -apple-system,sans-serif}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
 </style>
@@ -167,7 +167,18 @@ document.addEventListener('visibilitychange', () => { if (running && document.vi
 let running = false, idx = 0, visited = [], reached = [], announced = [];
 let speed = 0, lastFix = null;   // m/s
 const H = () => S.houses;
-const label = h => h.off ? `${h.name}、休み` : h.name;
+const cnt = h => Math.max(1, +h.n || 1);   // その家に配る枚数
+const label = h => h.off ? `${h.name}、休み` : (cnt(h) > 1 ? `${h.name}、${cnt(h)}枚` : h.name);
+// 同じ場所（5m以内）に続けて登録した家はまとめて言う：「次、〇〇、3軒で4枚」
+function labelAt(i) {
+  const hs = H(), h = hs[i];
+  let z = i; while (z + 1 < hs.length && dist(hs[z + 1], h) < 5) z++;
+  if (z === i) return label(h);
+  const g = hs.slice(i, z + 1).filter(x => !x.off);
+  if (!g.length) return `${h.name}、休み`;
+  const sheets = g.reduce((t, x) => t + cnt(x), 0);
+  return `${h.name}、${g.length}軒で${sheets}枚`;
+}
 
 function startRun() {
   if (!H().length) { switchTab('list'); return; }
@@ -189,7 +200,7 @@ function goTo(i, speak) {
   idx = Math.max(0, Math.min(H().length, i));
   if (idx < H().length) { visited[idx] = false; reached[idx] = false; announced[idx] = false; }
   if (idx >= H().length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
-  if (speak) { announced[idx] = true; say('次、' + label(H()[idx])); }
+  if (speak) { announced[idx] = true; say('次、' + labelAt(idx)); }
   renderDeliver();
 }
 
@@ -201,7 +212,7 @@ function announceNext(afterWarn) {
   if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return false; }
   if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
     announced[idx] = true;
-    const msg = '次、' + label(hs[idx]);
+    const msg = '次、' + labelAt(idx);
     if (afterWarn) setTimeout(() => say(msg), 3500); else say(msg);
   }
   return true;
@@ -256,7 +267,7 @@ function step() {
 
   if (!announced[idx] && d < S.ann) {
     announced[idx] = true; buzz(200);
-    say('次、' + label(h));
+    say('次、' + labelAt(idx));
   }
   // 休みの家は止まらなくていいので、近くまで来たら次の家へ
   if (h.off && d < S.arr) {
@@ -292,7 +303,7 @@ function renderDeliver() {
   }
   const h = hs[Math.min(idx, hs.length - 1)];
   $('nextLabel').textContent = running ? '次の家' : '最初の家';
-  $('nextName').textContent = h.name + (h.off ? '（休み）' : '');
+  $('nextName').textContent = h.name + (h.off ? '（休み）' : (cnt(h) > 1 ? `（${cnt(h)}枚）` : ''));
   $('nextName').className = h.off ? 'off' : '';
   $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
   $('prog').textContent = `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
@@ -396,7 +407,7 @@ function onShake() {
     buzz(80);
     idx = nextIdx(idx + 1);
     if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
-    announced[idx] = true; say('次、' + label(hs[idx]));
+    announced[idx] = true; say('次、' + labelAt(idx));
     renderDeliver();
   }
 }
@@ -433,7 +444,7 @@ function renderMap() {
   }
   layer.clearLayers();
   const pts = H().map((h, i) => {
-    const m = L.marker([h.lat, h.lng], {draggable: true, icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1), iconSize: [28, 28]})});
+    const m = L.marker([h.lat, h.lng], {draggable: true, icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1) + (cnt(h) > 1 ? '×' + cnt(h) : ''), iconSize: [cnt(h) > 1 ? 40 : 28, 28]})});
     m.on('click', () => openItem(i));
     // 番号を長押しして引っぱると、その家の場所を動かせる
     m.on('dragend', () => { const ll = m.getLatLng(); h.lat = ll.lat; h.lng = ll.lng; save(); buzz(40); renderList(); });
@@ -479,7 +490,7 @@ function openItem(i) {
 
 function renderList() {
   const hs = H();
-  $('countMsg').textContent = hs.length ? `${hs.length}軒（休みは押して切り替え）` : 'まだありません。配る順番どおりに登録してください。';
+  $('countMsg').textContent = hs.length ? `${hs.length}軒・${hs.filter(x => !x.off).reduce((t, x) => t + cnt(x), 0)}枚（休み・枚数は押して切り替え）` : 'まだありません。配る順番どおりに登録してください。';
   const ol = $('list'); ol.textContent = '';
   hs.forEach((h, i) => {
     const li = document.createElement('li');
@@ -490,6 +501,7 @@ function renderList() {
     const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
     li.append(n, nm,
       mk(h.off ? '配る' : '休み', () => { h.off = !h.off; save(); renderList(); renderDeliver(); }),
+      mk(cnt(h) + '枚', () => { h.n = cnt(h) % 5 + 1; save(); renderList(); renderDeliver(); }),
       mk('名前', () => editName(i, nm)),
       mk('…', () => more(i)));
     ol.append(li);
@@ -559,7 +571,7 @@ $('tabSet').onclick = () => switchTab('set');
 $('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
 $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
 $('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
-$('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + label(h)); };
+$('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + labelAt(idx)); };
 $('regBtn').onclick = () => register(null, $('regBtn'), $('regMsg'));
 $('recBtn').onclick = () => { askMotion(); toggleRec(); };
 $('addHereBtn').onclick = () => {
