@@ -142,11 +142,20 @@ function updateSpeed(p, t, gpsSpeed) {
   lastFix = {lat: p.lat, lng: p.lng, t};
 }
 let pos = null, watchId = null;
+// 「止まっている」の判定：遅い（時速5キロ未満）うえに、止まり始めた場所から5m以内にいつづけていること。
+// 速さの数字が一瞬だけ小さくなっただけ（GPSのぶれ）では止まったことにしない
+let stillSince = 0, stillAt = null;
+function trackStill() {
+  const now = Date.now();
+  if (!pos || pos.acc > 30 || speed >= 1.5) { stillSince = 0; stillAt = null; return; }
+  if (!stillAt || dist(stillAt, pos) >= 5) { stillSince = now; stillAt = {lat: pos.lat, lng: pos.lng}; }
+}
+const stillFor = ms => stillSince > 0 && Date.now() - stillSince >= ms;
 function startGPS() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(p => {
     pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
-    updateSpeed(pos, p.timestamp, p.coords.speed);
+    updateSpeed(pos, p.timestamp, p.coords.speed); trackStill();
     recTick();
     $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m`;
     if (running) step();
@@ -226,7 +235,7 @@ function step() {
   // 停車したら、近くのまだ配っていない家（今の家から5軒先まで）のうち一番近い1軒を「配った」にする。
   // 家どうしが近くても、止まるたびに1軒ずつ数える
   if (dStopAt && (speed > 2.5 || dist(dStopAt, pos) >= 6)) dStopAt = null;
-  if (speed < 1.5 && !dStopAt) {
+  if (stillFor(1500) && !dStopAt) {
     let k = -1, best = Infinity;
     for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
       const dj = dist(pos, hs[j]);
@@ -353,9 +362,8 @@ function recTick() {
   if (!rec || !pos || pos.acc > 40) return;
   const now = Date.now();
   if (stopTaken && stopAt && dist(stopAt, pos) >= 6) { stopSince = 0; stopTaken = false; }
-  if (speed < 1.5) {
-    if (!stopSince) stopSince = now;
-    if (!stopTaken && now - stopSince >= 2000) {
+  if (stillFor(2000)) {
+    if (!stopTaken) {
       stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};
       const last = H()[H().length - 1];
       if (!last || dist(last, pos) >= 5) {
@@ -581,7 +589,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
+window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
