@@ -39,6 +39,7 @@ label{display:block;margin:10px 0}
 [hidden]{display:none!important}
 #map{height:55vh;min-height:280px;border-radius:12px;background:#0b0f0d}
 .pin{background:var(--go);color:#062312;border:2px solid #fff;border-radius:14px;display:grid;place-items:center;font:800 13px/1 -apple-system,sans-serif}
+.pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
 </style>
@@ -154,7 +155,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月18日-7';
+const VERSION = '12月18日-8';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -474,17 +475,17 @@ function renderMap() {
       L.popup().setLatLng(e.latlng).setContent(b).openOn(map);
     });
   }
-  layer.clearLayers();
+  layer.clearLayers(); markers = [];
   const pts = H().map((h, i) => {
     const m = L.marker([h.lat, h.lng], {draggable: true, icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1) + (cnt(h) > 1 ? '×' + cnt(h) : ''), iconSize: [cnt(h) > 1 ? 40 : 28, 28]})});
-    m.on('click', () => openItem(i));
+    m.on('click', () => pinMenu(i, m));
     // 番号を長押しして引っぱると、その家の場所を動かせる
     m.on('dragend', () => { const ll = m.getLatLng(); h.lat = ll.lat; h.lng = ll.lng; save(); buzz(40); renderList(); });
-    m.addTo(layer);
+    m.addTo(layer); markers.push(m);
     return [h.lat, h.lng];
   });
   if (pts.length > 1) L.polyline(pts, {color: '#3ccf7a', weight: 2, opacity: .6}).addTo(layer);
-  if (fitted !== pts.length) {   // 点の数が変わったときだけ全体を表示し直す
+  if (fitted < 0 || (fitted === 0 && pts.length)) {   // 最初と、読み込み・全部消したあとだけ全体を表示。編集では地図を動かさない
     fitted = pts.length;
     if (pts.length) map.fitBounds(pts, {padding: [30, 30], maxZoom: 19});
     else map.setView(pos ? [pos.lat, pos.lng] : [35.68, 139.76], pos ? 17 : 5);
@@ -512,6 +513,29 @@ function addAt(lat, lng) {
   renderList(); renderDeliver();
   $('countMsg').textContent = `${at + 1}軒目に追加しました。番号を引っぱると場所を直せます`;
 }
+// 地図の番号を押したら、その場で操作できる小さなメニューを出す（リストへは飛ばない）
+function pinMenu(i, m) {
+  const h = H()[i];
+  const box = document.createElement('div'); box.className = 'pinmenu';
+  const t = document.createElement('div'); t.className = 'pmt'; t.textContent = `${i + 1}. ${h.name}`;
+  const nm = document.createElement('input'); nm.type = 'text'; nm.value = h.name; nm.placeholder = '名前';
+  nm.onchange = () => { const v = nm.value.trim(); if (v) { h.name = v; save(); renderList(); } };
+  const b = (txt, fn, cls) => { const x = document.createElement('button'); x.textContent = txt; if (cls) x.className = cls; x.onclick = fn; return x; };
+  const row = document.createElement('div'); row.className = 'row';
+  let arm = false;
+  const del = b('削除', () => {
+    if (!arm) { arm = true; del.textContent = 'もう一度で削除'; return; }
+    map.closePopup(); H().splice(i, 1); save(); renderList(); renderDeliver();
+  }, 'stop');
+  row.append(
+    b(h.off ? '配る' : '休み', () => { h.off = !h.off; save(); renderList(); renderDeliver(); pinMenu(i, layerMarker(i)); }),
+    b(cnt(h) + '枚', () => { h.n = cnt(h) % 5 + 1; save(); renderList(); renderDeliver(); pinMenu(i, layerMarker(i)); }),
+    del);
+  box.append(t, nm, row);
+  L.popup({closeButton: true, autoPan: false}).setLatLng(m.getLatLng()).setContent(box).openOn(map);
+}
+let markers = [];
+const layerMarker = i => markers[i];
 function openItem(i) {
   renderList();
   const li = $('list').children[i];
@@ -586,13 +610,13 @@ $('impBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async e => {
   try {
     const d = JSON.parse(await e.target.files[0].text());
-    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
   } catch (err) {}
 };
 let clrArm = false;
 $('clrBtn').onclick = () => {
   if (!clrArm) { clrArm = true; $('clrBtn').textContent = 'もう一度押すと全部消えます'; return; }
-  clrArm = false; S.houses = []; save(); $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
+  clrArm = false; S.houses = []; save(); fitted = -1; $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
 };
 
 // ---------- タブ ----------
