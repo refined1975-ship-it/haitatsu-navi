@@ -81,7 +81,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <p class="mute" id="recMsg">押したら画面を点けたままポケットへ。いつも通り配るだけで、バイクが2秒止まった場所を順番に「1軒目、2軒目…」と登録します。画面には触らなくて大丈夫です。配り終わったら同じボタンで止めてください。</p>
   </div>
   <div class="card">
-    <p class="mute" style="margin-top:0">家に帰ってから：地図の番号を押して、信号などで止まっただけの点は削除、名前を付けたい家は「名前」で直してください。</p>
+    <p class="mute" style="margin-top:0">家に帰ってから：地図の番号を押して、信号などで止まっただけの点は削除。番号を長押しして引っぱると場所を動かせます。何もないところを押すと家を足せます（道順に合う位置に入ります）。</p>
     <div id="map"></div>
   </div>
   <button id="regBtn" style="width:100%">止まっている今の場所を1軒登録（手動）</button>
@@ -419,11 +419,19 @@ function renderMap() {
     map = L.map('map', {zoomControl: true});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
     layer = L.layerGroup().addTo(map);
+    // 地図の何もないところを押すと「ここに家を追加」
+    map.on('click', e => {
+      const b = document.createElement('button'); b.textContent = 'ここに家を追加';
+      b.onclick = () => { map.closePopup(); addAt(e.latlng.lat, e.latlng.lng); };
+      L.popup().setLatLng(e.latlng).setContent(b).openOn(map);
+    });
   }
   layer.clearLayers();
   const pts = H().map((h, i) => {
-    const m = L.marker([h.lat, h.lng], {icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1), iconSize: [28, 28]})});
+    const m = L.marker([h.lat, h.lng], {draggable: true, icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1), iconSize: [28, 28]})});
     m.on('click', () => openItem(i));
+    // 番号を長押しして引っぱると、その家の場所を動かせる
+    m.on('dragend', () => { const ll = m.getLatLng(); h.lat = ll.lat; h.lng = ll.lng; save(); buzz(40); renderList(); });
     m.addTo(layer);
     return [h.lat, h.lng];
   });
@@ -434,6 +442,27 @@ function renderMap() {
     else map.setView(pos ? [pos.lat, pos.lng] : [35.68, 139.76], pos ? 17 : 5);
   }
   setTimeout(() => map.invalidateSize(), 60);
+}
+// 道順がいちばん自然になる位置（前後の家の間で遠回りが一番少ないところ）に差し込む
+function addAt(lat, lng) {
+  const hs = H(), p = {lat, lng};
+  let at = hs.length;
+  if (hs.length) {
+    let best = dist(hs[hs.length - 1], p); at = hs.length;            // 最後に足す
+    if (dist(p, hs[0]) < best) { best = dist(p, hs[0]); at = 0; }     // 最初に足す
+    for (let i = 0; i + 1 < hs.length; i++) {
+      const extra = dist(hs[i], p) + dist(p, hs[i + 1]) - dist(hs[i], hs[i + 1]);
+      if (extra < best) { best = extra; at = i + 1; }
+    }
+  }
+  hs.splice(at, 0, {lat, lng, name: '新しい家', off: false});
+  if (running) {
+    visited.splice(at, 0, false); reached.splice(at, 0, false); announced.splice(at, 0, false);
+    if (at < idx) idx++;
+  }
+  save(); fitted = hs.length; buzz(40);
+  renderList(); renderDeliver();
+  $('countMsg').textContent = `${at + 1}軒目に追加しました。番号を引っぱると場所を直せます`;
 }
 function openItem(i) {
   renderList();
@@ -535,7 +564,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-window.__test = {shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
+window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
