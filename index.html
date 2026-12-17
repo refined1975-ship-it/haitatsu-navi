@@ -144,20 +144,23 @@ function updateSpeed(p, t, gpsSpeed) {
 let pos = null, watchId = null;
 // 「止まっている」の判定：遅い（時速5キロ未満）うえに、止まり始めた場所から5m以内にいつづけていること。
 // 速さの数字が一瞬だけ小さくなっただけ（GPSのぶれ）では止まったことにしない
-let stillSince = 0, stillAt = null;
+// GPSの更新が止まって同じ位置が続いただけでも止まったことにしないよう、新しい位置が3回以上来ていることも条件にする
+let stillSince = 0, stillAt = null, stillFixes = 0;
 function trackStill() {
   const now = Date.now();
-  if (!pos || pos.acc > 30 || speed >= 1.5) { stillSince = 0; stillAt = null; return; }
-  if (!stillAt || dist(stillAt, pos) >= 5) { stillSince = now; stillAt = {lat: pos.lat, lng: pos.lng}; }
+  if (!pos || pos.acc > 30 || speed >= 1.5) { stillSince = 0; stillAt = null; stillFixes = 0; return; }
+  if (!stillAt || dist(stillAt, pos) >= 5) { stillSince = now; stillAt = {lat: pos.lat, lng: pos.lng}; stillFixes = 0; }
+  stillFixes++;
 }
-const stillFor = ms => stillSince > 0 && Date.now() - stillSince >= ms;
+const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
+const VERSION = '12月18日-4';
 function startGPS() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(p => {
     pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
     updateSpeed(pos, p.timestamp, p.coords.speed); trackStill();
     recTick();
-    $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m`;
+    $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m ・ 版 ${VERSION}`;
     if (running) step();
     else renderDeliver();
   }, err => {
@@ -426,7 +429,7 @@ function toggleRec() {
     stopSince = 0; stopTaken = false;
     startGPS(); keepAwake(); say('自動登録スタート');
     $('recBtn').textContent = '自動登録を止める'; $('recBtn').className = 'big rec';
-    $('recMsg').textContent = '登録中…ポケットに入れて、いつも通り配ってください。';
+    $('recMsg').textContent = `登録中…ポケットに入れて、いつも通り配ってください。（版 ${VERSION}）`;
   } else {
     try { lock && lock.release(); } catch (e) {}
     say(`登録おわり。${H().length}軒`);
