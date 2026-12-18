@@ -42,9 +42,11 @@ label{display:block;margin:10px 0}
 .pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
-#photo{position:relative;height:320px;margin-top:10px;border-radius:12px;overflow:hidden;background:#1b231e}
+#photo{position:relative;height:min(400px,48vh);margin-top:10px;border-radius:12px;overflow:hidden;background:#1b231e}
 #pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
-#pv img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none}
+#pv img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
+#zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
+#zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
 #pv .hp{position:absolute;left:0;top:0;width:0;height:0}
 #pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
 #pv .hp.cur b{min-width:44px;height:44px;border-radius:22px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
@@ -53,7 +55,8 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #pv .hp.done b{opacity:.45}
 #me{position:absolute;left:50%;width:0;height:0;z-index:4}
 #me::before{content:"";position:absolute;left:-13px;top:-16px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
-#photo .side{position:absolute;left:0;right:0;top:8px;text-align:center;font:800 26px/1.2 -apple-system,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 8px #000;z-index:5;pointer-events:none}
+#photo .side:empty{display:none}
+#photo .side{position:absolute;left:50%;transform:translateX(-50%);top:8px;padding:2px 14px;border-radius:12px;background:rgba(0,0,0,.55);white-space:nowrap;text-align:center;font:800 26px/1.2 -apple-system,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 8px #000;z-index:5;pointer-events:none}
 #photo .attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#fff;opacity:.7;text-shadow:0 0 2px #000;z-index:5}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -75,7 +78,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <div id="nextName">—</div>
     <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
     <div class="mute" id="gps">GPS待ち</div>
-    <div id="photo" hidden><div id="pv"></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div></div>
+    <div id="photo" hidden><div id="pv"></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="zIn">＋</button><button id="zOut">－</button></div></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
@@ -126,7 +129,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 {
 const $ = id => document.getElementById(id);
 const KEY = 'haitatsu-v1';
-let S = {houses: [], ann: 70, arr: 20, rate: 1.1};
+let S = {houses: [], ann: 70, arr: 20, rate: 1.1, zoom: 1.6};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
@@ -170,7 +173,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-6';
+const VERSION = '12月19日-7';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -455,8 +458,9 @@ function renderPhoto(i) {
   if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
   // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
   let target = -hd; while (target - rot > 180) target -= 360; while (target - rot < -180) target += 360; rot = target;
-  pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg)`;
-  const [cx, cy] = wpx(c.lat, c.lng), R = Math.hypot(W, Hh);
+  const k = Math.min(3, Math.max(1, +S.zoom || 1.6));   // 拡大の倍率（＋－で変えられる）
+  pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg) scale(${k})`;
+  const [cx, cy] = wpx(c.lat, c.lng), R = Math.hypot(W, Hh) / k;
   const want = {};
   for (let tx = Math.floor((cx - R) / TS); tx <= Math.floor((cx + R) / TS); tx++)
     for (let ty = Math.floor((cy - R) / TS); ty <= Math.floor((cy + R) / TS); ty++) {
@@ -473,7 +477,7 @@ function renderPhoto(i) {
     const d = document.createElement('div');
     d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
     d.style.left = (x - cx) + 'px'; d.style.top = (y - cy) + 'px';
-    d.innerHTML = `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg)">${j + 1}</b>`;
+    d.innerHTML = `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})">${j + 1}</b>`;
     pv.appendChild(d);
   });
   $('me').hidden = !live; $('me').style.top = ay + 'px';
@@ -786,6 +790,9 @@ $('tabList').onclick = () => switchTab('list');
 $('tabSet').onclick = () => switchTab('set');
 
 $('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
+const zoomBy = f => { S.zoom = Math.round(Math.min(3, Math.max(1, (+S.zoom || 1.6) * f)) * 10) / 10; save(); renderDeliver(); };
+$('zIn').onclick = () => zoomBy(1.25);
+$('zOut').onclick = () => zoomBy(0.8);
 $('freshBtn').onclick = () => { askMotion(); clearProg(); startRun(true); };
 $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
 $('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
