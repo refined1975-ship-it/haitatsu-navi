@@ -42,6 +42,12 @@ label{display:block;margin:10px 0}
 .pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
+#photo{position:relative;height:230px;margin-top:10px;border-radius:12px;overflow:hidden;background:#0b0f0d}
+#photo img{position:absolute;width:512px;height:512px;max-width:none;pointer-events:none}
+#photo .hp{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
+#photo .hp.cur{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:20px;border-width:3px;box-shadow:0 0 0 3px rgba(0,0,0,.5);z-index:2}
+#photo .hp.off{background:var(--warn);color:#000}
+#photo .attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#fff;opacity:.7;text-shadow:0 0 2px #000}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -62,6 +68,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <div id="nextName">—</div>
     <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
     <div class="mute" id="gps">GPS待ち</div>
+    <div id="photo" hidden></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
@@ -156,7 +163,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-4';
+const VERSION = '12月19日-5';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -375,6 +382,7 @@ function renderDeliver() {
     $('nextLabel').textContent = 'まだ家が登録されていません';
     $('nextName').textContent = '家リストで登録';
     $('nextName').className = ''; $('dist').textContent = ''; $('prog').textContent = '';
+    $('photo').hidden = true; photoKey = '';
     return;
   }
   const p = running ? null : loadProg();
@@ -386,7 +394,37 @@ function renderDeliver() {
   $('nextName').className = h.off ? 'off' : '';
   $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
   $('prog').textContent = `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
+  renderPhoto(Math.min(idx, hs.length - 1));
   if (running) saveProg();
+}
+
+// ---------- 次の家の航空写真 ----------
+// 国土地理院の航空写真から次の家のまわり（横80mほど）を切り出して、真ん中に何軒目かの番号を付ける。
+// まわりの家にも小さく番号を出すので、近い家どうしでも見分けられる
+let photoKey = '';
+function renderPhoto(i) {
+  const box = $('photo'), hs = H(), h = hs[i];
+  if (!h || $('vDeliver').hidden) return;
+  const W = box.clientWidth || 320, Hh = 230, Z = 18, T = 512;   // z18のタイルを2倍に拡大
+  const key = [i, W, h.lat, h.lng, h.off, hs.length].join(',');
+  box.hidden = false;
+  if (key === photoKey) return;
+  photoKey = key;
+  const px = (lat, lng) => {
+    const n = 2 ** Z * T, r = lat * Math.PI / 180;
+    return [(lng + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+  };
+  const [cx, cy] = px(h.lat, h.lng), x0 = cx - W / 2, y0 = cy - Hh / 2;
+  let html = '';
+  for (let tx = Math.floor(x0 / T); tx <= Math.floor((x0 + W) / T); tx++)
+    for (let ty = Math.floor(y0 / T); ty <= Math.floor((y0 + Hh) / T); ty++)
+      html += `<img alt="" src="https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg" style="left:${Math.round(tx * T - x0)}px;top:${Math.round(ty * T - y0)}px">`;
+  hs.forEach((o, j) => {
+    const [x, y] = px(o.lat, o.lng), l = x - x0, t = y - y0;
+    if (j !== i && (l < -10 || l > W + 10 || t < -10 || t > Hh + 10)) return;
+    html += `<div class="hp${j === i ? ' cur' : ''}${o.off ? ' off' : ''}" style="left:${l}px;top:${t}px">${j + 1}</div>`;
+  });
+  box.innerHTML = html + '<div class="attr">国土地理院</div>';
 }
 
 // ---------- 登録 ----------
@@ -676,6 +714,7 @@ function switchTab(t) {
     $(v).hidden = k !== t; $(b).className = k === t ? 'on' : '';
   });
   if (t === 'list') { startGPS(); renderList(); }
+  if (t === 'deliver') renderDeliver();
 }
 $('tabDeliver').onclick = () => switchTab('deliver');
 $('tabList').onclick = () => switchTab('list');
