@@ -44,7 +44,7 @@ label{display:block;margin:10px 0}
 button.rec{background:var(--bad);color:#fff;border:0}
 #photo{position:relative;height:min(400px,48vh);margin-top:10px;border-radius:12px;overflow:hidden;background:#1b231e}
 #pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
-#pv img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
+#pv img{position:absolute;width:257px;height:257px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
 #zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
 #zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
 #pv .hp{position:absolute;left:0;top:0;width:0;height:0}
@@ -119,8 +119,10 @@ button.rec{background:var(--bad);color:#fff;border:0}
   </div>
   <div class="card">
     <p class="mute">データはこのiPhoneのこのブラウザだけに保存されます。消えたときのために書き出しておけます。</p>
+    <p class="mute" id="sharpInfo">くっきり写真：なし</p>
     <div class="row"><button id="expBtn">書き出す</button><button id="impBtn">読み込む</button></div>
     <input id="impFile" type="file" accept=".json,application/json" hidden>
+    <div class="row"><button id="sharpClr" hidden>くっきり写真を消す</button></div>
     <div class="row"><button id="clrBtn" class="stop">全部消す</button></div>
   </div>
 </section>
@@ -173,7 +175,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-7';
+const VERSION = '12月19日-8';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -432,6 +434,42 @@ function routeHeading(i) {
   return 0;
 }
 const Z = 18, TS = 256, tiles = {};
+// ---------- くっきり写真（Macの道具で作って読み込んだもの。このiPhoneの中だけに置く） ----------
+const sharp = new Map();   // 'x/y' -> 画像のURL
+function idb() {
+  return new Promise((ok, ng) => {
+    const r = indexedDB.open('haitatsu-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('tiles');
+    r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error);
+  });
+}
+async function loadSharp() {
+  try {
+    const db = await idb(), st = db.transaction('tiles').objectStore('tiles');
+    await new Promise(ok => {
+      const c = st.openCursor();
+      c.onsuccess = () => { const cur = c.result; if (!cur) return ok(); sharp.set(cur.key, URL.createObjectURL(cur.value)); cur.continue(); };
+      c.onerror = ok;
+    });
+  } catch (e) {}
+  showSharp(); renderDeliver();
+}
+function showSharp() {
+  $('sharpInfo').textContent = sharp.size ? `くっきり写真：${sharp.size}マス 入っています` : 'くっきり写真：なし（Macの道具で作って「読み込む」で入れられます）';
+  $('sharpClr').hidden = !sharp.size;
+}
+async function importSharp(d) {
+  const db = await idb(), list = Object.entries(d.tiles || {});
+  const blobs = await Promise.all(list.map(async ([k, u]) => [k, await (await fetch(u)).blob()]));
+  await new Promise((ok, ng) => {
+    const tx = db.transaction('tiles', 'readwrite'), st = tx.objectStore('tiles');
+    blobs.forEach(([k, b]) => st.put(b, k));
+    tx.oncomplete = ok; tx.onerror = () => ng(tx.error);
+  });
+  blobs.forEach(([k, b]) => { if (sharp.has(k)) URL.revokeObjectURL(sharp.get(k)); sharp.set(k, URL.createObjectURL(b)); });
+  showSharp(); renderDeliver();
+  say(`くっきり写真、${blobs.length}マス、読み込みました`);
+}
 let rot = 0;
 function wpx(lat, lng) {
   const n = 2 ** Z * TS, r = lat * Math.PI / 180;
@@ -466,7 +504,9 @@ function renderPhoto(i) {
     for (let ty = Math.floor((cy - R) / TS); ty <= Math.floor((cy + R) / TS); ty++) {
       const k = tx + '/' + ty; want[k] = 1;
       let im = tiles[k];
-      if (!im) { im = tiles[k] = document.createElement('img'); im.alt = ''; im.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`; im.onerror = () => { im.style.visibility = 'hidden'; }; pv.prepend(im); }
+      if (!im) { im = tiles[k] = document.createElement('img'); im.alt = ''; im.onerror = () => { im.style.visibility = 'hidden'; }; pv.prepend(im); }
+      const src = sharp.get(k) || `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`;
+      if (im.dataset.src !== src) { im.dataset.src = src; im.style.visibility = ''; im.src = src; }
       im.style.left = (tx * TS - cx) + 'px'; im.style.top = (ty * TS - cy) + 'px';
     }
   for (const k in tiles) if (!want[k]) { tiles[k].remove(); delete tiles[k]; }
@@ -768,8 +808,14 @@ $('impBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async e => {
   try {
     const d = JSON.parse(await e.target.files[0].text());
+    e.target.value = '';
+    if (d.kind === 'haitatsu-photos') { await importSharp(d); return; }
     if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
   } catch (err) {}
+};
+$('sharpClr').onclick = async () => {
+  try { const db = await idb(); await new Promise(ok => { const tx = db.transaction('tiles', 'readwrite'); tx.objectStore('tiles').clear(); tx.oncomplete = ok; }); } catch (e) {}
+  sharp.forEach(u => URL.revokeObjectURL(u)); sharp.clear(); showSharp(); renderDeliver();
 };
 let clrArm = false;
 $('clrBtn').onclick = () => {
@@ -806,6 +852,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
+loadSharp();
 window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
 }
 </script>
