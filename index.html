@@ -42,12 +42,19 @@ label{display:block;margin:10px 0}
 .pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
-#photo{position:relative;height:230px;margin-top:10px;border-radius:12px;overflow:hidden;background:#0b0f0d}
-#photo img{position:absolute;width:512px;height:512px;max-width:none;pointer-events:none}
-#photo .hp{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
-#photo .hp.cur{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:20px;border-width:3px;box-shadow:0 0 0 3px rgba(0,0,0,.5);z-index:2}
-#photo .hp.off{background:var(--warn);color:#000}
-#photo .attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#fff;opacity:.7;text-shadow:0 0 2px #000}
+#photo{position:relative;height:320px;margin-top:10px;border-radius:12px;overflow:hidden;background:#1b231e}
+#pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
+#pv img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none}
+#pv .hp{position:absolute;left:0;top:0;width:0;height:0}
+#pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
+#pv .hp.cur b{min-width:44px;height:44px;border-radius:22px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+#pv .hp.cur{z-index:3}
+#pv .hp.off b{background:var(--warn);color:#000}
+#pv .hp.done b{opacity:.45}
+#me{position:absolute;left:50%;width:0;height:0;z-index:4}
+#me::before{content:"";position:absolute;left:-13px;top:-16px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
+#photo .side{position:absolute;left:0;right:0;top:8px;text-align:center;font:800 26px/1.2 -apple-system,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 8px #000;z-index:5;pointer-events:none}
+#photo .attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#fff;opacity:.7;text-shadow:0 0 2px #000;z-index:5}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -68,7 +75,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <div id="nextName">—</div>
     <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
     <div class="mute" id="gps">GPS待ち</div>
-    <div id="photo" hidden></div>
+    <div id="photo" hidden><div id="pv"></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
@@ -163,7 +170,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-5';
+const VERSION = '12月19日-6';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -183,7 +190,7 @@ function startGPS() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(p => {
     pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
-    updateSpeed(pos, p.timestamp, p.coords.speed); trackStill();
+    updateSpeed(pos, p.timestamp, p.coords.speed); trackStill(); trackHeading(p.coords.heading);
     recTick();
     $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m ・ 版 ${VERSION}`;
     if (running) step();
@@ -288,7 +295,7 @@ function announceNext(afterWarn) {
   if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return false; }
   if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
     announced[idx] = true;
-    const msg = '次、' + labelAt(idx);
+    const sd = sideOf(hs[idx]), msg = '次、' + labelAt(idx) + (sd ? '、' + sd : '');
     if (afterWarn) setTimeout(() => say(msg), 3500); else say(msg);
   }
   return true;
@@ -350,7 +357,8 @@ function step() {
 
   if (!announced[idx] && d < S.ann) {
     announced[idx] = true; buzz(200);
-    say('次、' + labelAt(idx));
+    const sd = sideOf(h);
+    say('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
   }
   // 休みの家は止まらなくていいので、近くまで来たら次の家へ
   if (h.off && d < S.arr) {
@@ -382,7 +390,7 @@ function renderDeliver() {
     $('nextLabel').textContent = 'まだ家が登録されていません';
     $('nextName').textContent = '家リストで登録';
     $('nextName').className = ''; $('dist').textContent = ''; $('prog').textContent = '';
-    $('photo').hidden = true; photoKey = '';
+    $('photo').hidden = true;
     return;
   }
   const p = running ? null : loadProg();
@@ -398,33 +406,90 @@ function renderDeliver() {
   if (running) saveProg();
 }
 
-// ---------- 次の家の航空写真 ----------
-// 国土地理院の航空写真から次の家のまわり（横80mほど）を切り出して、真ん中に何軒目かの番号を付ける。
-// まわりの家にも小さく番号を出すので、近い家どうしでも見分けられる
-let photoKey = '';
+// ---------- 次の家の航空写真（カーナビ風） ----------
+// 国土地理院の航空写真を、進んでいる向きが上になるように回して出す。自分の位置は下の方の青い矢印。
+// 次の家は緑の大きな番号、まわりの家は小さな番号。拡大はしない（ぼやけるので）。
+// 向きはGPSで動いた方向。止まっているときや配達前は、前の家から次の家へ向かう方向を使う
+let heading = null, headFrom = null;
+function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+function trackHeading(gpsHeading) {
+  if (!pos || pos.acc > 25) return;
+  if (gpsHeading != null && !isNaN(gpsHeading) && gpsHeading >= 0 && speed > 2) { heading = gpsHeading; headFrom = {lat: pos.lat, lng: pos.lng}; return; }
+  if (!headFrom) { headFrom = {lat: pos.lat, lng: pos.lng}; return; }
+  if (dist(headFrom, pos) >= 8) { heading = bearing(headFrom, pos); headFrom = {lat: pos.lat, lng: pos.lng}; }
+}
+function routeHeading(i) {
+  const hs = H();
+  for (let a = i - 1; a >= 0; a--) if (dist(hs[a], hs[i]) >= 5) return bearing(hs[a], hs[i]);
+  for (let b = i + 1; b < hs.length; b++) if (dist(hs[i], hs[b]) >= 5) return bearing(hs[i], hs[b]);
+  return 0;
+}
+const Z = 18, TS = 256, tiles = {};
+let rot = 0;
+function wpx(lat, lng) {
+  const n = 2 ** Z * TS, r = lat * Math.PI / 180;
+  return [(lng + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+}
+// 次の家が、進む向きの左右どちらか（分からないときは空）
+function sideOf(h) {
+  if (!pos || heading == null || pos.acc > 30) return '';
+  const dd = dist(pos, h); if (dd < 8) return '';
+  const rel = (((bearing(pos, h) - heading) % 360 + 540) % 360 - 180) * Math.PI / 180;
+  const lat = dd * Math.sin(rel), fwd = dd * Math.cos(rel);
+  if (fwd < 0 || Math.abs(lat) < 3) return '';
+  return lat < 0 ? '左' : '右';
+}
 function renderPhoto(i) {
-  const box = $('photo'), hs = H(), h = hs[i];
+  const box = $('photo'), pv = $('pv'), hs = H(), h = hs[i];
   if (!h || $('vDeliver').hidden) return;
-  const W = box.clientWidth || 320, Hh = 230, Z = 18, T = 512;   // z18のタイルを2倍に拡大
-  const key = [i, W, h.lat, h.lng, h.off, hs.length].join(',');
   box.hidden = false;
-  if (key === photoKey) return;
-  photoKey = key;
-  const px = (lat, lng) => {
-    const n = 2 ** Z * T, r = lat * Math.PI / 180;
-    return [(lng + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
-  };
-  const [cx, cy] = px(h.lat, h.lng), x0 = cx - W / 2, y0 = cy - Hh / 2;
-  let html = '';
-  for (let tx = Math.floor(x0 / T); tx <= Math.floor((x0 + W) / T); tx++)
-    for (let ty = Math.floor(y0 / T); ty <= Math.floor((y0 + Hh) / T); ty++)
-      html += `<img alt="" src="https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg" style="left:${Math.round(tx * T - x0)}px;top:${Math.round(ty * T - y0)}px">`;
+  const W = box.clientWidth || 320, Hh = box.clientHeight || 320;
+  const live = running && pos && pos.acc <= 50;
+  // 画面のどこを「今の場所」にするか：配達中は自分（下から1/4）、配達前は次の家（真ん中）
+  const c = live ? pos : h, ax = W / 2, ay = live ? Hh * 0.74 : Hh / 2;
+  let hd = live && heading != null ? heading : (live ? bearing(pos, h) : routeHeading(i));
+  if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
+  // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
+  let target = -hd; while (target - rot > 180) target -= 360; while (target - rot < -180) target += 360; rot = target;
+  pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg)`;
+  const [cx, cy] = wpx(c.lat, c.lng), R = Math.hypot(W, Hh);
+  const want = {};
+  for (let tx = Math.floor((cx - R) / TS); tx <= Math.floor((cx + R) / TS); tx++)
+    for (let ty = Math.floor((cy - R) / TS); ty <= Math.floor((cy + R) / TS); ty++) {
+      const k = tx + '/' + ty; want[k] = 1;
+      let im = tiles[k];
+      if (!im) { im = tiles[k] = document.createElement('img'); im.alt = ''; im.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`; im.onerror = () => { im.style.visibility = 'hidden'; }; pv.prepend(im); }
+      im.style.left = (tx * TS - cx) + 'px'; im.style.top = (ty * TS - cy) + 'px';
+    }
+  for (const k in tiles) if (!want[k]) { tiles[k].remove(); delete tiles[k]; }
+  pv.querySelectorAll('.hp').forEach(e => e.remove());
   hs.forEach((o, j) => {
-    const [x, y] = px(o.lat, o.lng), l = x - x0, t = y - y0;
-    if (j !== i && (l < -10 || l > W + 10 || t < -10 || t > Hh + 10)) return;
-    html += `<div class="hp${j === i ? ' cur' : ''}${o.off ? ' off' : ''}" style="left:${l}px;top:${t}px">${j + 1}</div>`;
+    const [x, y] = wpx(o.lat, o.lng);
+    if (j !== i && Math.hypot(x - cx, y - cy) > R) return;
+    const d = document.createElement('div');
+    d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
+    d.style.left = (x - cx) + 'px'; d.style.top = (y - cy) + 'px';
+    d.innerHTML = `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg)">${j + 1}</b>`;
+    pv.appendChild(d);
   });
-  box.innerHTML = html + '<div class="attr">国土地理院</div>';
+  $('me').hidden = !live; $('me').style.top = ay + 'px';
+  // 次の家が進む方向のどっち側か（自分から見て）。すぐ近くでは向きがぶれるので出さない
+  let side = '';
+  if (live && heading != null) {
+    const dd = dist(pos, h);
+    if (dd >= 8) {
+      // 進む向きに対して横に何mずれているかで左右を決める（遠くても道の脇の家を「まっすぐ」にしない）
+      const rel = (((bearing(pos, h) - heading) % 360 + 540) % 360 - 180) * Math.PI / 180;
+      const lat = dd * Math.sin(rel), fwd = dd * Math.cos(rel);
+      side = fwd < -5 ? '後ろ' : Math.abs(lat) < 3 ? 'まっすぐ' : lat < 0 ? '◀ 左' : '右 ▶';
+      side += ` ${Math.round(dd)}m`;
+    }
+  }
+  $('side').textContent = side;
 }
 
 // ---------- 登録 ----------
@@ -734,7 +799,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); }, startRun, get idx() { return idx; }};
+window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
