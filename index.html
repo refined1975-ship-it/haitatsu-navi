@@ -64,6 +64,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <div class="mute" id="gps">GPS待ち</div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
+  <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
   <div class="row">
     <button id="backBtn">◀ 1軒戻る</button>
     <button id="fwdBtn">1軒進む ▶</button>
@@ -155,7 +156,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-1';
+const VERSION = '12月19日-2';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -209,18 +210,38 @@ function labelAt(i) {
   return `${h.name}、${g.length}軒で${sheets}枚`;
 }
 
-function startRun() {
+// 途中まで配った所を覚えておく。別の画面に行ったり、開き直したりしても続きから始められる
+const PKEY = 'haitatsu-prog';
+const PROG_MS = 4 * 3600 * 1000;   // 4時間たったら、次の日の配達とみなして最初から
+function loadProg() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PKEY) || 'null');
+    if (p && Date.now() - p.t < PROG_MS && p.n === H().length && p.idx > 0 && p.idx < p.n) return p;
+  } catch (e) {}
+  return null;
+}
+function saveProg() {
+  try {
+    if (idx >= H().length) localStorage.removeItem(PKEY);
+    else localStorage.setItem(PKEY, JSON.stringify({idx, visited, n: H().length, t: Date.now()}));
+  } catch (e) {}
+}
+function clearProg() { try { localStorage.removeItem(PKEY); } catch (e) {} }
+function startRun(fresh) {
   if (!H().length) { switchTab('list'); return; }
   if (rec) toggleRec();
-  running = true; idx = 0; dStopAt = null;
-  visited = H().map(() => false); reached = H().map(() => false); announced = H().map(() => false);
-  say('スタート'); keepAwake(); startGPS();
+  const p = fresh ? null : loadProg();
+  running = true; idx = p ? p.idx : 0; dStopAt = null;
+  visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
+  if (p) { announced[idx] = true; say(`つづきから。${idx + 1}軒目、次、${labelAt(idx)}`); } else say('スタート');
+  keepAwake(); startGPS();
   $('startBtn').textContent = '配達おわり'; $('startBtn').className = 'big stop';
   $('alert').hidden = true;
   step();
 }
 function stopRun() {
   running = false;
+  if (idx >= H().length) clearProg();
   try { lock && lock.release(); } catch (e) {}
   $('startBtn').textContent = '配達スタート'; $('startBtn').className = 'big go';
   renderDeliver();
@@ -333,12 +354,16 @@ function renderDeliver() {
     $('nextName').className = ''; $('dist').textContent = ''; $('prog').textContent = '';
     return;
   }
+  const p = running ? null : loadProg();
+  if (!running) idx = p ? p.idx : 0;
+  $('freshRow').hidden = running || !p;
   const h = hs[Math.min(idx, hs.length - 1)];
-  $('nextLabel').textContent = running ? '次の家' : '最初の家';
+  $('nextLabel').textContent = running ? '次の家' : (p ? 'つづきの家' : '最初の家');
   $('nextName').textContent = h.name + (h.off ? '（休み）' : (cnt(h) > 1 ? `（${cnt(h)}枚）` : ''));
   $('nextName').className = h.off ? 'off' : '';
   $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
   $('prog').textContent = `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
+  if (running) saveProg();
 }
 
 // ---------- 登録 ----------
@@ -613,13 +638,13 @@ $('impBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async e => {
   try {
     const d = JSON.parse(await e.target.files[0].text());
-    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
   } catch (err) {}
 };
 let clrArm = false;
 $('clrBtn').onclick = () => {
   if (!clrArm) { clrArm = true; $('clrBtn').textContent = 'もう一度押すと全部消えます'; return; }
-  clrArm = false; S.houses = []; save(); fitted = -1; $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
+  clrArm = false; S.houses = []; save(); clearProg(); fitted = -1; $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
 };
 
 // ---------- タブ ----------
@@ -634,6 +659,7 @@ $('tabList').onclick = () => switchTab('list');
 $('tabSet').onclick = () => switchTab('set');
 
 $('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
+$('freshBtn').onclick = () => { askMotion(); clearProg(); startRun(true); };
 $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
 $('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
 $('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + labelAt(idx)); };
