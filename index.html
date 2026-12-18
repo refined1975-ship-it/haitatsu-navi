@@ -155,7 +155,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月18日-8';
+const VERSION = '12月19日-1';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -256,8 +256,11 @@ function step() {
   // 家どうしが近くても、止まるたびに1軒ずつ数える
   if (dStopAt && (speed > 2.5 || dist(dStopAt, pos) >= 6)) dStopAt = null;
   if (stillFor(1500) && !dStopAt) {
+    // 次に配る予定の家が近く（着いたとみなす距離以内）にあれば、近さより順番を優先してその家にする。
+    // GPSのずれで隣の家の方が近く見えても、取り違えて「飛ばしたかも」と言わないため
     let k = -1, best = Infinity;
-    for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
+    if (!visited[idx] && !hs[idx].off && dist(pos, hs[idx]) < S.arr) k = idx;
+    else for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
       const dj = dist(pos, hs[j]);
       if (!visited[j] && !hs[j].off && dj < S.arr && dj < best) { best = dj; k = j; }
     }
