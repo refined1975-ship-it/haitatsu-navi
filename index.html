@@ -156,7 +156,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-2';
+const VERSION = '12月19日-3';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -231,6 +231,7 @@ function startRun(fresh) {
   if (!H().length) { switchTab('list'); return; }
   if (rec) toggleRec();
   const p = fresh ? null : loadProg();
+  locating = (p || fresh) ? 0 : Date.now();   // 続きの記録がなければ、GPSで今いる場所に一番近い家から始める
   running = true; idx = p ? p.idx : 0; dStopAt = null;
   visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
   if (p) { announced[idx] = true; say(`つづきから。${idx + 1}軒目、次、${labelAt(idx)}`); } else say('スタート');
@@ -254,6 +255,24 @@ function goTo(i, speak) {
   renderDeliver();
 }
 
+// 続きの記録がないときは、スタートしてから最初に来た正確な位置で、30m以内の一番近い家から始める。
+// ずれていたら「1軒戻る・進む」で直せる
+let locating = 0;
+function locateStart() {
+  const hs = H();
+  locating = 0;
+  if (visited.some(v => v)) return false;
+  if (dist(pos, hs[0]) < 30) return false;   // 1軒目の近くなら、いつも通り1軒目から（隣の家と取り違えない）
+  let k = -1, best = 30;
+  hs.forEach((h, j) => { const d = dist(pos, h); if (d < best) { best = d; k = j; } });
+  if (k <= 0) return false;
+  for (let m = 0; m < k; m++) visited[m] = true;
+  idx = k; announced[k] = true;
+  say(`${k + 1}軒目、${labelAt(k)}、から。ちがったら、戻るか進むで直してください`);
+  renderDeliver();
+  return true;
+}
+
 // 停車の区切り：速くなったか、止まった場所から6m以上動いたら次の停車
 let dStopAt = null;
 function nextIdx(from) { let i = from; while (i < H().length && visited[i]) i++; return i; }
@@ -270,6 +289,10 @@ function announceNext(afterWarn) {
 function step() {
   if (!running || !pos) { renderDeliver(); return; }
   if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
+  if (locating) {
+    if (Date.now() - locating > 15000) locating = 0;
+    else if (pos.acc <= 30 && locateStart()) return;
+  }
   const hs = H();
   if (idx >= hs.length) return;
 
