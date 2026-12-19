@@ -11,8 +11,8 @@
 *{box-sizing:border-box;min-width:0;touch-action:manipulation}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Hiragino Sans",sans-serif;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));-webkit-user-select:none;user-select:none}
-header{display:flex;gap:8px;padding:12px 0}
-header button{flex:1}
+header{display:flex;gap:8px;height:52px;padding:6px 0}
+header button{flex:1;min-height:0;padding:4px 8px}
 button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid #2a352f;border-radius:12px;min-height:48px;padding:8px 12px}
 button.on{background:var(--go);color:#062312;border-color:var(--go);font-weight:700}
 button.big{width:100%;min-height:96px;font-size:24px;font-weight:700}
@@ -22,9 +22,17 @@ button.stop{background:var(--bad);color:#fff;border:0}
 .row>*{flex:1}
 .card{background:var(--panel);border-radius:16px;padding:16px;margin:12px 0}
 .mute{color:var(--mute);font-size:14px}
-#nextName{font-size:44px;font-weight:800;line-height:1.15;margin:4px 0;word-break:break-all}
+#nextName{font-size:36px;font-weight:800;line-height:1.15;margin:2px 0;word-break:break-all}
 #nextName.off{color:var(--warn)}
-#dist{font-size:28px;font-weight:700}
+#dist{font-size:24px;font-weight:700;line-height:1.25}
+#gps{font-size:12px;line-height:1.3}
+#nextLabel{line-height:1.3}
+/* 配達画面：写真が残りの高さに合わせて縮み、下のボタン（スタート・戻る/進む・読み上げ）が1画面に収まる。
+   100dvh は Safari のツールバーを除いた今見えている高さ。52px は上のタブの高さ */
+#fit{display:flex;flex-direction:column;min-height:calc(100vh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#fit>*{flex:none}
+#fit>.card{flex:1 1 auto;display:flex;flex-direction:column;margin:4px 0 8px;padding:10px 12px}
+#startBtn{min-height:72px}
 #alert{background:var(--bad);color:#fff;border-radius:16px;padding:16px;font-size:22px;font-weight:700}
 ol{padding:0;margin:0;list-style:none}
 li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #26302a}
@@ -42,7 +50,7 @@ label{display:block;margin:10px 0}
 .pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
-#photo{position:relative;height:min(400px,48vh);margin-top:10px;border-radius:12px;overflow:hidden;background:#1b231e}
+#photo{position:relative;flex:1 1 0;min-height:150px;margin-top:8px;border-radius:12px;overflow:hidden;background:#1b231e}
 #pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
 #pv img{position:absolute;width:257px;height:257px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
 #zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
@@ -82,6 +90,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 
 <!-- 配達 -->
 <section id="vDeliver">
+  <div id="fit">
   <div id="alert" hidden></div>
   <div class="card">
     <div class="mute" id="nextLabel">次の家</div>
@@ -97,6 +106,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <button id="fwdBtn">1軒進む ▶</button>
   </div>
   <button id="sayBtn" style="width:100%">もう一度読み上げ</button>
+  </div>
   <div class="card">
     <button id="addHereBtn" style="width:100%">新しい家：ここに1軒追加</button>
     <p class="mute" id="addMsg">新しく配る家の前で、バイクを止めてから押してください。今の順番の中に入ります。やめた家は「家リスト」で削除してください。</p>
@@ -190,7 +200,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-11';
+const VERSION = '12月19日-12';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -1089,6 +1099,9 @@ function switchTab(t) {
 $('tabDeliver').onclick = () => switchTab('deliver');
 $('tabList').onclick = () => switchTab('list');
 $('tabSet').onclick = () => switchTab('set');
+// 画面の高さが変わったら（Safariのツールバーの出し入れ、向きを変えたとき）写真を描き直す
+let resizeQ = false;
+addEventListener('resize', () => { if (resizeQ) return; resizeQ = true; requestAnimationFrame(() => { resizeQ = false; if (!$('vDeliver').hidden) renderDeliver(); }); });
 
 $('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
 const zoomBy = f => { S.zoom = Math.round(Math.min(3, Math.max(1, (+S.zoom || 1.6) * f)) * 10) / 10; save(); renderDeliver(); };
