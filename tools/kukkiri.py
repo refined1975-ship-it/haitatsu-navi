@@ -4,6 +4,8 @@
 使い方:
   python3 kukkiri.py haitatsu-2026-12-19.json
 → 同じフォルダに haitatsu-photos.json ができる。AirDropでiPhoneに送り、配達ナビの「設定」→「読み込む」で選ぶ。
+  python3 kukkiri.py haitatsu-2026-12-19.json --repo
+→ このリポジトリの sharp/ に写真を置く。git push すると、配達ナビが自動で取ってくる（写真は公開になる）。
 
 家のまわり（約120m）の国土地理院の航空写真を、AI（Real-ESRGAN）でくっきりさせる。
 写真はこのMacとiPhoneの中だけに置かれ、ネットには上げない。
@@ -116,6 +118,15 @@ def main():
         out[f'{tx}/{ty}'] = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
         left = (time.time() - t0) / i * (len(need) - i)
         print(f'\r{i}/{len(need)}マス できた（あと約{int(left // 60)}分{int(left % 60)}秒）   ', end='', flush=True)
+    if '--repo' in sys.argv:
+        root = os.path.join(HERE, '..', 'sharp')
+        old = set(json.load(open(os.path.join(root, 'index.json')))['tiles']) if os.path.exists(os.path.join(root, 'index.json')) else set()
+        for k, u in out.items():
+            x, y = k.split('/'); os.makedirs(os.path.join(root, str(Z), x), exist_ok=True)
+            open(os.path.join(root, str(Z), x, y + '.jpg'), 'wb').write(base64.b64decode(u.split(',', 1)[1]))
+        json.dump({'z': Z, 'tiles': sorted(old | set(out))}, open(os.path.join(root, 'index.json'), 'w'), separators=(',', ':'))
+        print(f'\nsharp/ に {len(out)}マス置きました。git add sharp && git commit && git push で配達ナビに出ます。')
+        return
     dst = os.path.join(os.path.dirname(os.path.abspath(src)), 'haitatsu-photos.json')
     json.dump({'kind': 'haitatsu-photos', 'z': Z, 'tiles': out}, open(dst, 'w'))
     print(f'\nできました: {dst}（{os.path.getsize(dst) / 1024 / 1024:.1f}MB）')

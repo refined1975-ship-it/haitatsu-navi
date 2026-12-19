@@ -175,7 +175,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-8';
+const VERSION = '12月19日-9';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -436,6 +436,15 @@ function routeHeading(i) {
 const Z = 18, TS = 256, tiles = {};
 // ---------- くっきり写真（Macの道具で作って読み込んだもの。このiPhoneの中だけに置く） ----------
 const sharp = new Map();   // 'x/y' -> 画像のURL
+// GitHubに置いたくっきり写真（sharp/18/x/y.jpg）。一覧を取ってきて、あるマスだけそちらを使う
+const repoSharp = new Set();
+async function loadRepoSharp() {
+  try {
+    const d = await (await fetch('sharp/index.json?v=' + Date.now(), {cache: 'no-store'})).json();
+    (d.tiles || []).forEach(k => repoSharp.add(k));
+  } catch (e) {}
+  showSharp(); renderDeliver();
+}
 function idb() {
   return new Promise((ok, ng) => {
     const r = indexedDB.open('haitatsu-photos', 1);
@@ -455,7 +464,7 @@ async function loadSharp() {
   showSharp(); renderDeliver();
 }
 function showSharp() {
-  $('sharpInfo').textContent = sharp.size ? `くっきり写真：${sharp.size}マス 入っています` : 'くっきり写真：なし（Macの道具で作って「読み込む」で入れられます）';
+  $('sharpInfo').textContent = (repoSharp.size ? `くっきり写真：${repoSharp.size}マス（自動）` : 'くっきり写真：自動のものはなし') + (sharp.size ? `・読み込んだもの ${sharp.size}マス` : '');
   $('sharpClr').hidden = !sharp.size;
 }
 async function importSharp(d) {
@@ -505,7 +514,7 @@ function renderPhoto(i) {
       const k = tx + '/' + ty; want[k] = 1;
       let im = tiles[k];
       if (!im) { im = tiles[k] = document.createElement('img'); im.alt = ''; im.onerror = () => { im.style.visibility = 'hidden'; }; pv.prepend(im); }
-      const src = sharp.get(k) || `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`;
+      const src = sharp.get(k) || (repoSharp.has(k) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
       if (im.dataset.src !== src) { im.dataset.src = src; im.style.visibility = ''; im.src = src; }
       im.style.left = (tx * TS - cx) + 'px'; im.style.top = (ty * TS - cy) + 'px';
     }
@@ -852,7 +861,7 @@ $('addHereBtn').onclick = () => {
 $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
-loadSharp();
+loadSharp(); loadRepoSharp();
 window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
 }
 </script>

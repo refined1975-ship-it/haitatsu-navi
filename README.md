@@ -29,25 +29,13 @@ Claude Code に「このフォルダを GitHub Pages で公開して」と頼ん
 - 登録したデータは、そのiPhoneのそのブラウザにしか保存されません。設定の「書き出す」でときどき控えをとってください
 - 実際の道ではまだ試していません。動きはシミュレーションでだけ確かめました
 
-## くっきり写真（Macで作る）
-配達画面の航空写真は、そのままだと少しぼやけます。Macで一度「くっきり写真」を作ってiPhoneに入れると、くっきり出ます。写真はMacとiPhoneの中だけに置かれ、ネットには上げません。
+## くっきり写真
+配達画面の航空写真は、そのままだと少しぼやけます。このリポジトリの `sharp/` に、AIでくっきりさせた写真を置いてあり、配達ナビが自動で取ってきて使います（置いていない所は国土地理院の写真のまま）。
+写真は公開になりますが、家の位置や名前は入りません（家のデータは非公開の場所に置く）。
 
-### 最初の1回だけ：準備
-1. Macの「ターミナル」を開く
-2. 次の2行を順に貼り付けて実行する（数分かかります）
-   ```
-   git clone https://github.com/refined1975-ship-it/haitatsu-navi.git ~/haitatsu-navi
-   pip3 install torch pillow numpy
-   ```
-   「python3 が見つからない」「開発ツールを入れますか」と出たら、「インストール」を押してから、もう一度実行してください。
-
-### 作るとき（家を足したり動かしたりしたあと）
-1. 配達ナビの「設定」→「書き出す」で、家のファイル（haitatsu-日付.json）をMacの「ダウンロード」に保存する
-2. ターミナルで次を実行する（ファイル名は保存したものに合わせる）
-   ```
-   cd ~/haitatsu-navi && git pull && python3 tools/kukkiri.py ~/Downloads/haitatsu-日付.json
-   ```
-   100軒で10〜30分くらいかかります。終わると「ダウンロード」に haitatsu-photos.json ができます
-3. haitatsu-photos.json をAirDropでiPhoneに送り、配達ナビの「設定」→「読み込む」で選ぶ。「くっきり写真、○マス、読み込みました」と言えば完了
-
-家のデータとは別なので、読み込んでも家リストは変わりません。いらなくなったら「設定」→「くっきり写真を消す」。
+家を足して、新しい場所の写真を作るとき（Macのターミナルで）:
+```
+cd ~/haitatsu-navi && git pull && python3 tools/kukkiri.py ~/Downloads/haitatsu-日付.json --repo && git add sharp && git commit -m "くっきり写真を足す" && git push
+```
+最初の1回だけ、準備として `git clone https://github.com/refined1975-ship-it/haitatsu-navi.git ~/haitatsu-navi` と `pip3 install torch pillow numpy` が必要です。
+`--repo` を付けずに動かすと、ネットに上げずに haitatsu-photos.json を作ります。AirDropでiPhoneに送り、「設定」→「読み込む」で入れられます。
