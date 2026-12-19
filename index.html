@@ -200,7 +200,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-13';
+const VERSION = '12月19日-14';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -527,7 +527,7 @@ function mvtDecode(buf) {
   const b = new Uint8Array(buf); let p = 0;
   const vint = () => { let r = 0, s = 0, c; do { c = b[p++]; r += (c & 127) * 2 ** s; s += 7; } while (c & 128); return r; };
   const skip = w => { if (w === 0) vint(); else if (w === 1) p += 8; else if (w === 2) { const l = vint(); p += l; } else if (w === 5) p += 4; };
-  const out = [];
+  const out = []; out.roads = [];
   while (p < b.length) {
     const t = vint(), f = t >> 3, w = t & 7;
     if (f !== 3 || w !== 2) { skip(w); continue; }
@@ -555,9 +555,9 @@ function mvtDecode(buf) {
       }
       else skip(w2);
     }
-    if (name !== 'building') continue;
+    if (name !== 'building' && name !== 'road') continue;
     feats.forEach(ft => {
-      if (ft.type !== 3) return;
+      if (name === 'building' ? ft.type !== 3 : ft.type !== 2) return;
       const pr = {}; for (let i = 0; i + 1 < ft.tags.length; i += 2) pr[keys[ft.tags[i]]] = vals[ft.tags[i + 1]];
       const rings = []; let x = 0, y = 0, ring = null, i = 0;
       while (i < ft.geom.length) {
@@ -571,7 +571,7 @@ function mvtDecode(buf) {
         }
       }
       if (ring && ring.length) rings.push(ring);
-      out.push({code: pr.ftCode, rings});
+      if (name === 'road') out.roads.push(...rings); else out.push({code: pr.ftCode, rings});
     });
   }
   return out;
@@ -703,7 +703,9 @@ function g3Bld(bx, by) {
       c = c.map(x => Math.min(1, Math.max(0, m + (x - m) * 1.35 + 0.04)));
       return c;
     };
-    mvtDecode(buf).forEach(f => {
+    const dec = mvtDecode(buf), polys = [], roads = [];
+    dec.roads.forEach(line => { for (let i = 1; i < line.length; i++) roads.push([...M(line[i - 1]), ...M(line[i])]); });
+    dec.forEach(f => {
       const h = f.code === 3103 ? 20 : f.code === 3102 ? 9 : f.code === 3111 ? 3 : 6;
       let ring = f.rings[0]; if (!ring || ring.length < 3) return;
       const fst = ring[0], lst = ring[ring.length - 1];
@@ -726,6 +728,7 @@ function g3Bld(bx, by) {
         });
       }
       if (P.length < 3) return;
+      polys.push({P, h});
       // 壁
       for (let i = 0; i < P.length; i++) {
         const A = P[i], B = P[(i + 1) % P.length];
@@ -763,21 +766,54 @@ function g3Bld(bx, by) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       if (G3.aniso) gl.texParameterf(gl.TEXTURE_2D, G3.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(G3.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     }
-    G3.bld[k].data = {walls: new Float32Array(v), roofs: new Float32Array(rv), flat: new Float32Array(fv), tex}; g3Again();
+    G3.bld[k].data = {walls: new Float32Array(v), roofs: new Float32Array(rv), flat: new Float32Array(fv), tex, polys, roads}; G3.gen = (G3.gen || 0) + 1; g3Again();
   });
   return null;
 }
 function g3Again() { if (G3.pending) return; G3.pending = true; requestAnimationFrame(() => { G3.pending = false; renderDeliver(); }); }
 function mat4mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+// 次の家を「道路から見る」カメラの位置を決める。
+// 家の点が入っている建物（なければ一番近い建物）を見つけ、その建物に一番近い道路の上から、建物の方を向く
+function houseCam(h) {
+  const key = h.lat + ',' + h.lng + ',' + (G3.gen || 0);
+  if (G3.camKey === key) return G3.cam;
+  const pin = toM(h.lat, h.lng), polys = [], roads = [];
+  for (const kk in G3.bld) { const d = G3.bld[kk].data; if (!d) continue; d.polys.forEach(q => polys.push(q)); d.roads.forEach(r => roads.push(r)); }
+  const segD = (p, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2)); const q = [a[0] + t * vx, a[1] + t * vy]; return [Math.hypot(p[0] - q[0], p[1] - q[1]), q]; };
+  const inside = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
+  let best = null, bd = 15;
+  polys.forEach(q => {
+    if (inside(pin, q.P)) { best = q; bd = 0; return; }
+    if (bd === 0) return;
+    for (let i = 0; i < q.P.length; i++) { const [dd] = segD(pin, q.P[i], q.P[(i + 1) % q.P.length]); if (dd < bd) { bd = dd; best = q; } }
+  });
+  const T = best ? [best.P.reduce((a, p) => a + p[0], 0) / best.P.length, best.P.reduce((a, p) => a + p[1], 0) / best.P.length] : pin;
+  let R = null, rd = 60;
+  roads.forEach(r => { const [dd, q] = segD(T, [r[0], r[1]], [r[2], r[3]]); if (dd < rd) { rd = dd; R = q; } });
+  if (!R && best && bd > 0) R = pin;   // 道路が見つからないときは、家の点（バイクを止めた所）を道路とみなす
+  let cam = null;
+  if (R && Math.hypot(R[0] - T[0], R[1] - T[1]) > 1.5) cam = {T, R, hb: best ? best.h : 6};
+  G3.camKey = key; G3.cam = cam;
+  return cam;
+}
 function render3D(c, hd, i, live, W, Hh) {
   const gl = G3.gl, cv = $('gl'), dpr = Math.min(2, window.devicePixelRatio || 1);
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
   if (!G3.org) { G3.org = wpx(c.lat, c.lng); G3.mpp = 156543.03 * Math.cos(c.lat * Math.PI / 180) / 2 ** Z / TS * 256; }
   const [px, py] = toM(c.lat, c.lng), a = hd * Math.PI / 180, fx = Math.sin(a), fy = Math.cos(a);   // 次の家
   const k = Math.min(3, Math.max(1, +S.zoom || 1.6)), dbg = window.__g3cam || {}, back = (dbg.back ?? 70) / k, up = (dbg.up ?? 48) / k;
-  // 自分の少し先を見る。カメラは後ろ上
-  const tx = px, ty = py, ex = px - fx * back, ey = py - fy * back, ez = up;
-  let zx = ex - tx, zy = ey - ty, zz = ez; const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  // 道路から次の家を見る。道路が分からないときは、後ろ上から見る
+  let tx = px, ty = py, tz = 0, ex = px - fx * back, ey = py - fy * back, ez = up;
+  const cam = houseCam(c);
+  if (cam) {
+    const zf = (dbg.zf ?? 1.6) / k, dx = cam.R[0] - cam.T[0], dy = cam.R[1] - cam.T[1], dl = Math.hypot(dx, dy);
+    tx = cam.T[0]; ty = cam.T[1]; tz = Math.min(cam.hb, 6) * 0.45;
+    // 道路の向こう側の少し上から、家を見下ろす（真横だと壁しか見えないので）。＋で近く・低く、－で遠く・高く
+    const off = 4 + 12 * zf, hi = 5 + 10 * zf;
+    ex = cam.R[0] + dx / dl * off; ey = cam.R[1] + dy / dl * off; ez = hi;
+  }
+  let zx = ex - tx, zy = ey - ty, zz = ez - tz; const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
   let xx = -zy, xy = zx, xz = 0; const xl = Math.hypot(xx, xy); xx /= xl; xy /= xl;   // 右向き = up × z
   const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
   const view = new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
@@ -823,8 +859,9 @@ function render3D(c, hd, i, live, W, Hh) {
     return [(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / w * W / 2 + W / 2, Hh / 2 - (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / w * Hh / 2]; };
   const lb = $('lbl'); lb.innerHTML = '';
   H().forEach((o, j) => {
-    const [x, y] = toM(o.lat, o.lng); if (Math.hypot(x - px, y - py) > 250 && j !== i) return;
-    const top = proj2(x, y, j === i ? 13 : 9), bot = proj2(x, y, 0); if (!top || !bot) return;
+    let [x, y] = toM(o.lat, o.lng); if (Math.hypot(x - px, y - py) > 250 && j !== i) return;
+    if (j === i && cam) [x, y] = cam.T;   // 次の家の番号は、その建物の真上に立てる
+    const top = proj2(x, y, j === i ? (cam ? cam.hb + 5 : 13) : 9), bot = proj2(x, y, j === i && cam ? cam.hb : 0); if (!top || !bot) return;
     if (top[0] < -30 || top[0] > W + 30 || top[1] < -30 || top[1] > Hh + 30) return;
     const d = document.createElement('div');
     d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
@@ -1222,7 +1259,7 @@ $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
 loadSharp(); loadRepoSharp();
-window.__test = {addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
+window.__test = {cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
