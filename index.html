@@ -2,13 +2,13 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1512">
 <title>配達ナビ</title>
 <style>
 :root{--bg:#0f1512;--panel:#18211c;--ink:#eef3ef;--mute:#93a39a;--go:#3ccf7a;--warn:#ffb020;--bad:#ff5a4f;--off:#5d6b63}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0;touch-action:manipulation}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Hiragino Sans",sans-serif;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));-webkit-user-select:none;user-select:none}
 header{display:flex;gap:8px;padding:12px 0}
@@ -138,6 +138,11 @@ button.rec{background:var(--bad);color:#fff;border:0}
 </section>
 
 <script>
+// ボタンを続けて押したときや、二本指で、画面が拡大しないようにする（iPhoneのSafari）
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault(), {passive: false});
+let lastTouch = 0;
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch < 350 && !e.target.closest('input,select,textarea,#map')) { e.preventDefault(); e.target.click && e.target.closest('button') && e.target.closest('button').click(); } lastTouch = n; }, {passive: false});
 {
 const $ = id => document.getElementById(id);
 const KEY = 'haitatsu-v1';
@@ -185,7 +190,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-10';
+const VERSION = '12月19日-11';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
