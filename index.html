@@ -22,17 +22,21 @@ button.stop{background:var(--bad);color:#fff;border:0}
 .row>*{flex:1}
 .card{background:var(--panel);border-radius:16px;padding:16px;margin:12px 0}
 .mute{color:var(--mute);font-size:14px}
-#nextName{font-size:36px;font-weight:800;line-height:1.15;margin:2px 0;word-break:break-all}
+#nameRow{display:flex;align-items:baseline;gap:8px}
+#nextName{font-size:34px;font-weight:800;line-height:1.15;margin:0;word-break:break-all}
 #nextName.off{color:var(--warn)}
 #dist{font-size:24px;font-weight:700;line-height:1.25}
-#gps{font-size:12px;line-height:1.3}
-#nextLabel{line-height:1.3}
+#distRow{display:flex;align-items:baseline;gap:6px}
+#gps{font-size:12px;line-height:1.3;margin-left:auto;text-align:right}
+#nextLabel{line-height:1.3;flex:none}
 /* 配達画面：写真が残りの高さに合わせて縮み、下のボタン（スタート・戻る/進む・読み上げ）が1画面に収まる。
    100dvh は Safari のツールバーを除いた今見えている高さ。52px は上のタブの高さ */
 #fit{display:flex;flex-direction:column;min-height:calc(100vh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 #fit>*{flex:none}
-#fit>.card{flex:1 1 auto;display:flex;flex-direction:column;margin:4px 0 8px;padding:10px 12px}
-#startBtn{min-height:72px}
+#fit>.card{flex:1 1 auto;display:flex;flex-direction:column;margin:2px calc(-1 * max(16px,env(safe-area-inset-right))) 8px calc(-1 * max(16px,env(safe-area-inset-left)));padding:6px 16px 0;border-radius:0;overflow:hidden}
+#startBtn{min-height:64px}
+#navRow{margin:8px 0 0}
+#navRow button{font-size:15px;padding:8px 4px}
 #alert{background:var(--bad);color:#fff;border-radius:16px;padding:16px;font-size:22px;font-weight:700}
 ol{padding:0;margin:0;list-style:none}
 li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #26302a}
@@ -50,7 +54,7 @@ label{display:block;margin:10px 0}
 .pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
 .pin.off{background:var(--warn)}
 button.rec{background:var(--bad);color:#fff;border:0}
-#photo{position:relative;flex:1 1 0;min-height:150px;margin-top:8px;border-radius:12px;overflow:hidden;background:#1b231e}
+#photo{position:relative;flex:1 1 0;min-height:150px;margin:6px -16px 0;border-radius:0;overflow:hidden;background:#1b231e}
 #pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
 #pv img{position:absolute;width:257px;height:257px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
 #zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
@@ -59,7 +63,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 .hp3{position:absolute;width:0;height:0}
 .hp3 i{position:absolute;left:-1px;top:0;width:2px;background:rgba(255,255,255,.85)}
 .hp3 b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
-.hp3.cur{z-index:2}.hp3.cur b{min-width:44px;height:44px;border-radius:22px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+.hp3.cur{z-index:2}.hp3.cur i{width:3px;left:-1.5px;background:var(--go)}.hp3.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
 .hp3.off b{background:var(--warn);color:#000}.hp3.done b{opacity:.45}
 #me3{position:absolute;width:0;height:0;z-index:4}
 #me3::before{content:"";position:absolute;left:-13px;top:-22px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
@@ -67,8 +71,13 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
 #pv .hp{position:absolute;left:0;top:0;width:0;height:0}
 #pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
-#pv .hp.cur b{min-width:44px;height:44px;border-radius:22px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+#pv .hp.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
 #pv .hp.cur{z-index:3}
+#pv .hp .up{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+#pv .hp .up s{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:3px solid var(--go);box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.55)}
+#pv .hp .up i{position:absolute;left:-1.5px;top:-56px;width:3px;height:41px;background:var(--go);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+#pv .hp .up b{top:-76px}
+#pv .hp.off .up s{border-color:var(--warn)}#pv .hp.off .up i{background:var(--warn)}
 #pv .hp.off b{background:var(--warn);color:#000}
 #pv .hp.done b{opacity:.45}
 #me{position:absolute;left:50%;width:0;height:0;z-index:4}
@@ -93,19 +102,17 @@ button.rec{background:var(--bad);color:#fff;border:0}
   <div id="fit">
   <div id="alert" hidden></div>
   <div class="card">
-    <div class="mute" id="nextLabel">次の家</div>
-    <div id="nextName">—</div>
-    <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
-    <div class="mute" id="gps">GPS待ち</div>
+    <div id="nameRow"><span class="mute" id="nextLabel">次の家</span><div id="nextName">—</div></div>
+    <div id="distRow"><span id="dist">—</span> <span class="mute" id="prog"></span><span class="mute" id="gps">GPS待ち</span></div>
     <div id="photo" hidden><div id="pv"></div><canvas id="gl" hidden></canvas><div id="lbl"></div><div id="me3" hidden></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="v3">3D</button><button id="zIn">＋</button><button id="zOut">－</button></div></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
-  <div class="row">
+  <div class="row" id="navRow">
     <button id="backBtn">◀ 1軒戻る</button>
+    <button id="sayBtn">読み上げ</button>
     <button id="fwdBtn">1軒進む ▶</button>
   </div>
-  <button id="sayBtn" style="width:100%">もう一度読み上げ</button>
   </div>
   <div class="card">
     <button id="addHereBtn" style="width:100%">新しい家：ここに1軒追加</button>
@@ -200,7 +207,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-14';
+const VERSION = '12月19日-16';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -801,11 +808,12 @@ function render3D(c, hd, i, live, W, Hh) {
   const gl = G3.gl, cv = $('gl'), dpr = Math.min(2, window.devicePixelRatio || 1);
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
   if (!G3.org) { G3.org = wpx(c.lat, c.lng); G3.mpp = 156543.03 * Math.cos(c.lat * Math.PI / 180) / 2 ** Z / TS * 256; }
-  const [px, py] = toM(c.lat, c.lng), a = hd * Math.PI / 180, fx = Math.sin(a), fy = Math.cos(a);   // 次の家
+  const [px, py] = toM(c.lat, c.lng), a = hd * Math.PI / 180, fx = Math.sin(a), fy = Math.cos(a);   // 配達中は自分、配達前は次の家
   const k = Math.min(3, Math.max(1, +S.zoom || 1.6)), dbg = window.__g3cam || {}, back = (dbg.back ?? 70) / k, up = (dbg.up ?? 48) / k;
-  // 道路から次の家を見る。道路が分からないときは、後ろ上から見る
-  let tx = px, ty = py, tz = 0, ex = px - fx * back, ey = py - fy * back, ez = up;
-  const cam = houseCam(c);
+  // 配達中は自分の後ろ上から少し先を見る（自分は画面の下寄り）。
+  // 配達前は道路から次の家を見る。道路が分からないときは、次の家を後ろ上から見る
+  let tx = live ? px + fx * 18 / k : px, ty = live ? py + fy * 18 / k : py, tz = 0, ex = px - fx * back, ey = py - fy * back, ez = up;
+  const cam = live ? null : houseCam(c);
   if (cam) {
     const zf = (dbg.zf ?? 1.6) / k, dx = cam.R[0] - cam.T[0], dy = cam.R[1] - cam.T[1], dl = Math.hypot(dx, dy);
     tx = cam.T[0]; ty = cam.T[1]; tz = Math.min(cam.hb, 6) * 0.45;
@@ -861,7 +869,7 @@ function render3D(c, hd, i, live, W, Hh) {
   H().forEach((o, j) => {
     let [x, y] = toM(o.lat, o.lng); if (Math.hypot(x - px, y - py) > 250 && j !== i) return;
     if (j === i && cam) [x, y] = cam.T;   // 次の家の番号は、その建物の真上に立てる
-    const top = proj2(x, y, j === i ? (cam ? cam.hb + 5 : 13) : 9), bot = proj2(x, y, j === i && cam ? cam.hb : 0); if (!top || !bot) return;
+    const top = proj2(x, y, j === i ? (cam ? cam.hb + 11 : 18) : 9), bot = proj2(x, y, j === i && cam ? cam.hb : 0); if (!top || !bot) return;
     if (top[0] < -30 || top[0] > W + 30 || top[1] < -30 || top[1] > Hh + 30) return;
     const d = document.createElement('div');
     d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
@@ -879,9 +887,8 @@ function renderPhoto(i) {
   box.hidden = false;
   const W = box.clientWidth || 320, Hh = box.clientHeight || 320;
   const live = running && pos && pos.acc <= 50;
-  // 画面のどこを「今の場所」にするか：配達中は自分（下から1/4）、配達前は次の家（真ん中）
-  // 画面の真ん中はいつも「次の家」。向きは走っている方向が上。自分の矢印は画面に入ったときだけ出す
-  const c = h, ax = W / 2, ay = Hh / 2;
+  // 画面のどこを「今の場所」にするか：配達中は自分（下から1/4）、配達前は次の家（真ん中）。向きは走っている方向が上
+  const c = live ? pos : h, ax = W / 2, ay = live ? Hh * 0.74 : Hh / 2;
   let hd = live && heading != null ? heading : (live ? bearing(pos, h) : routeHeading(i));
   if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
   // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
@@ -911,7 +918,9 @@ function renderPhoto(i) {
     const d = document.createElement('div');
     d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
     d.style.left = (x - cx) + 'px'; d.style.top = (y - cy) + 'px';
-    d.innerHTML = `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})">${j + 1}</b>`;
+    // 次の家は、家の上に輪だけを置き、番号は少し上に浮かせる（家の写真を隠さない）
+    d.innerHTML = j === i ? `<span class="up" style="transform:rotate(${-rot}deg) scale(${1 / k})"><s></s><i></i><b>${j + 1}</b></span>`
+      : `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})">${j + 1}</b>`;
     pv.appendChild(d);
   });
   let meOn = false;
