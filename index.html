@@ -200,7 +200,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-12';
+const VERSION = '12月19日-13';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -623,10 +623,11 @@ function g3Init() {
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
   const pr = gl.createProgram();
   gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec2 u;attribute vec3 c;uniform mat4 m;varying vec2 vu;varying vec3 vc;varying float d;void main(){gl_Position=m*vec4(p,1.);vu=u;vc=c;d=gl_Position.w;}'));
-  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D t;uniform float useT;varying vec2 vu;varying vec3 vc;varying float d;void main(){vec3 col=useT>.5?texture2D(t,vu).rgb:vc;float f=clamp((d-150.)/250.,0.,.7);gl_FragColor=vec4(mix(col,vec3(.78,.84,.9),f),1.);}'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D t;uniform float useT;varying vec2 vu;varying vec3 vc;varying float d;void main(){vec3 col=useT>.5?texture2D(t,vu).rgb*vc:vc;float f=clamp((d-150.)/250.,0.,.7);gl_FragColor=vec4(mix(col,vec3(.78,.84,.9),f),1.);}'));
   gl.linkProgram(pr);
   if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return G3.ok = false;
   G3.gl = gl; G3.prog = pr;
+  G3.aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
   G3.loc = {p: gl.getAttribLocation(pr, 'p'), u: gl.getAttribLocation(pr, 'u'), c: gl.getAttribLocation(pr, 'c'), m: gl.getUniformLocation(pr, 'm'), useT: gl.getUniformLocation(pr, 'useT')};
   G3.buf = gl.createBuffer();
   return G3.ok = true;
@@ -639,7 +640,10 @@ function g3Tex(tx, ty) {
   im.onload = () => {
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    // 斜めに見ても道路の線がガタガタにならないように、縮小用の画像（ミップマップ）と斜め方向の補正を使う
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (G3.aniso) gl.texParameterf(gl.TEXTURE_2D, G3.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(G3.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     t.ready = true; g3Again();
   };
@@ -648,35 +652,119 @@ function g3Tex(tx, ty) {
   return null;
 }
 function g3Bld(bx, by) {
-  // z16のベクトルタイル1枚分の建物を、地面からの立体（三角形の並び）にしておく
+  // z16のタイル1枚分の建物を立体にする。屋根の色は同じ範囲の航空写真（z16）から拾う
   const k = bx + '/' + by; if (G3.bld[k]) return G3.bld[k].data;
   G3.bld[k] = {data: null};
-  fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/16/${bx}/${by}.pbf`).then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+  const pbf = fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/16/${bx}/${by}.pbf`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  const img = new Promise(ok => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try { const cv = document.createElement('canvas'); cv.width = cv.height = 256; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0); ok(cx.getImageData(0, 0, 256, 256).data); } catch (e) { ok(null); } };
+    im.onerror = () => ok(null);
+    im.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/16/${bx}/${by}.jpg`;
+  });
+  // 屋根に貼る写真：このタイルの範囲のz18の写真16枚（くっきり写真があればそれ）を1枚にまとめる
+  const comp = new Promise(ok => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const cx = cv.getContext('2d');
+    const f4 = 2 ** (Z - 16); let left = f4 * f4, good = 0;
+    for (let dx = 0; dx < f4; dx++) for (let dy = 0; dy < f4; dy++) {
+      const tx = bx * f4 + dx, ty = by * f4 + dy, kk = tx + '/' + ty, im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => { cx.drawImage(im, dx * 256, dy * 256, 256, 256); good++; if (--left === 0) ok(good ? cv : null); };
+      im.onerror = () => { if (--left === 0) ok(good ? cv : null); };
+      im.src = sharp.get(kk) || (repoSharp.has(kk) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
+    }
+  });
+  Promise.all([pbf, img, comp]).then(([buf, px, cv]) => {
     if (!buf) return;
-    const v = [], s4 = 2 ** (Z - 16) * TS;
+    const v = [], rv = [], fv = [], s4 = 2 ** (Z - 16) * TS, SUN = [0.45, -0.55, 0.7];
+    const UV = (x, y) => [(x / G3.mpp + G3.org[0]) / s4 - bx, (-y / G3.mpp + G3.org[1]) / s4 - by];
+    const M = ([x, y]) => [((bx + x) * s4 - G3.org[0]) * G3.mpp, -((by + y) * s4 - G3.org[1]) * G3.mpp];
+    const shade = (n) => { const l = Math.hypot(...n) || 1; return 0.62 + 0.38 * Math.max(0, (n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) / l); };
+    const tri = (a, b, c, col) => {
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      if (n[2] < 0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+      const s = shade(n), cc = [col[0] * s, col[1] * s, col[2] * s], sw = 0.75 + 0.35 * (s - 0.62) / 0.38;
+      [a, b, c].forEach(p => { rv.push(...p, ...UV(p[0], p[1]), sw, sw, sw); fv.push(...p, 0, 0, ...cc); });
+    };
+    // 屋根の色：建物の中に入る写真の点の平均（少し明るさを整える）
+    const roofColor = ring => {
+      if (!px) return [0.55, 0.55, 0.58];
+      let x0 = 1, x1 = 0, y0 = 1, y1 = 0; ring.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+      let r = 0, g = 0, b = 0, n = 0;
+      const inPoly = (x, y) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+      for (let py = Math.floor(y0 * 256); py <= Math.ceil(y1 * 256); py++)
+        for (let pxx = Math.floor(x0 * 256); pxx <= Math.ceil(x1 * 256); pxx++) {
+          if (pxx < 0 || py < 0 || pxx > 255 || py > 255 || !inPoly((pxx + 0.5) / 256, (py + 0.5) / 256)) continue;
+          const o = (py * 256 + pxx) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; n++;
+        }
+      if (!n) { const cx = Math.min(255, Math.max(0, Math.round((x0 + x1) * 128))), cy = Math.min(255, Math.max(0, Math.round((y0 + y1) * 128))), o = (cy * 256 + cx) * 4; r = px[o]; g = px[o + 1]; b = px[o + 2]; n = 1; }
+      let c = [r / n / 255, g / n / 255, b / n / 255];
+      const m = (c[0] + c[1] + c[2]) / 3;   // 色を少しはっきりさせる
+      c = c.map(x => Math.min(1, Math.max(0, m + (x - m) * 1.35 + 0.04)));
+      return c;
+    };
     mvtDecode(buf).forEach(f => {
       const h = f.code === 3103 ? 20 : f.code === 3102 ? 9 : f.code === 3111 ? 3 : 6;
       let ring = f.rings[0]; if (!ring || ring.length < 3) return;
       const fst = ring[0], lst = ring[ring.length - 1];
       if (fst[0] === lst[0] && fst[1] === lst[1]) ring = ring.slice(0, -1);
+      const clipped = ring.some(([x, y]) => x < 0 || x > 1 || y < 0 || y > 1);
       ring = clipUnit(ring); if (ring.length < 3) return;
-      ring = ring.map(([x, y]) => [((bx + x) * s4 - G3.org[0]) * G3.mpp, -((by + y) * s4 - G3.org[1]) * G3.mpp]);
-      // 左回りにそろえる
-      let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]);
-      if (a < 0) ring.reverse();
-      const roof = [0.93, 0.9, 0.84];
-      earcut2(ring).forEach(i => v.push(ring[i][0], ring[i][1], h, 0, 0, ...roof));
-      for (let i = 0; i < ring.length; i++) {
-        const A = ring[i], B = ring[(i + 1) % ring.length];
-        const nx = B[1] - A[1], ny = -(B[0] - A[0]), L = Math.hypot(nx, ny) || 1;
-        const sd = 0.55 + 0.35 * Math.max(0, (nx * 0.5 + ny * -0.8) / L) + 0.1 * Math.abs(nx / L);
-        const c = [0.86 * sd, 0.8 * sd, 0.7 * sd];
+      const roof = roofColor(ring);
+      const wallBase = [0.9 * 0.8 + roof[0] * 0.2, 0.88 * 0.8 + roof[1] * 0.2, 0.84 * 0.8 + roof[2] * 0.2];
+      let P = ring.map(M);
+      let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] * P[i][1] - P[i][0] * P[j][1]);
+      if (a < 0) P.reverse();
+      // ほぼ一直線の点や、ごく短い辺を省く
+      for (let pass = 0; pass < 3 && P.length > 3; pass++) {
+        P = P.filter((p, i) => {
+          const q = P[(i + P.length - 1) % P.length], r = P[(i + 1) % P.length];
+          const ux = p[0] - q[0], uy = p[1] - q[1], wx = r[0] - p[0], wy = r[1] - p[1];
+          const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
+          if (lu < 0.6) return false;
+          return Math.abs(ux * wy - uy * wx) / (lu * lw || 1) > 0.17;
+        });
+      }
+      if (P.length < 3) return;
+      // 壁
+      for (let i = 0; i < P.length; i++) {
+        const A = P[i], B = P[(i + 1) % P.length];
+        const n = [B[1] - A[1], -(B[0] - A[0]), 0], s = shade(n) * 0.95, c = wallBase.map(x => x * s);
         v.push(A[0], A[1], 0, 0, 0, ...c, B[0], B[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c,
                A[0], A[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c, A[0], A[1], h, 0, 0, ...c);
       }
+      // 屋根：四角い家（切れていないもの）は寄棟、それ以外は平ら
+      const rect = !clipped && P.length === 4 && h <= 9 && P.every((p, i) => {
+        const q = P[(i + 3) % 4], r = P[(i + 1) % 4], ux = p[0] - q[0], uy = p[1] - q[1], wx = r[0] - p[0], wy = r[1] - p[1];
+        return Math.abs(ux * wx + uy * wy) / (Math.hypot(ux, uy) * Math.hypot(wx, wy) || 1) < 0.26;
+      });
+      if (rect) {
+        let [A, B, C, D] = P;
+        if (Math.hypot(B[0] - A[0], B[1] - A[1]) < Math.hypot(C[0] - B[0], C[1] - B[1])) [A, B, C, D] = [B, C, D, A];
+        const L = Math.hypot(B[0] - A[0], B[1] - A[1]) / 2, Wd = Math.hypot(C[0] - B[0], C[1] - B[1]) / 2;
+        const ux = (B[0] - A[0]) / (2 * L), uy = (B[1] - A[1]) / (2 * L);
+        const O = [(A[0] + B[0] + C[0] + D[0]) / 4, (A[1] + B[1] + C[1] + D[1]) / 4];
+        const e = Math.max(0, L - Wd), rz = h + Math.min(3.2, Wd * 0.55);
+        const R1 = [O[0] - ux * e, O[1] - uy * e, rz], R2 = [O[0] + ux * e, O[1] + uy * e, rz];
+        const a3 = [A[0], A[1], h], b3 = [B[0], B[1], h], c3 = [C[0], C[1], h], d3 = [D[0], D[1], h];
+        tri(a3, b3, R2, roof); tri(a3, R2, R1, roof);
+        tri(c3, d3, R1, roof); tri(c3, R1, R2, roof);
+        tri(b3, c3, R2, roof); tri(d3, a3, R1, roof);
+      } else {
+        const fl = roof.map(x => x * 0.96);
+        earcut2(P).forEach(i => { rv.push(P[i][0], P[i][1], h, ...UV(P[i][0], P[i][1]), 1, 1, 1); fv.push(P[i][0], P[i][1], h, 0, 0, ...fl); });
+      }
     });
-    G3.bld[k].data = new Float32Array(v); g3Again();
-  }).catch(() => {});
+    let tex = null;
+    if (cv) {
+      const gl = G3.gl; tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (G3.aniso) gl.texParameterf(gl.TEXTURE_2D, G3.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(G3.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    }
+    G3.bld[k].data = {walls: new Float32Array(v), roofs: new Float32Array(rv), flat: new Float32Array(fv), tex}; g3Again();
+  });
   return null;
 }
 function g3Again() { if (G3.pending) return; G3.pending = true; requestAnimationFrame(() => { G3.pending = false; renderDeliver(); }); }
@@ -714,9 +802,9 @@ function render3D(c, hd, i, live, W, Hh) {
   for (let gx = Math.floor((cwx - R) / TS); gx <= Math.floor((cwx + R) / TS); gx++)
     for (let gy = Math.floor((cwy - R) / TS); gy <= Math.floor((cwy + R) / TS); gy++) {
       const x0 = (gx * TS - G3.org[0]) * G3.mpp, x1 = x0 + TS * G3.mpp, y0 = -(gy * TS - G3.org[1]) * G3.mpp, y1 = y0 - TS * G3.mpp;
-      const q = [x0, y0, 0, 0, 0, .5, .55, .5, x1, y0, 0, 1, 0, .5, .55, .5, x1, y1, 0, 1, 1, .5, .55, .5,
-                 x0, y0, 0, 0, 0, .5, .55, .5, x1, y1, 0, 1, 1, .5, .55, .5, x0, y1, 0, 0, 1, .5, .55, .5];
-      const t = g3Tex(gx, gy);
+      const t = g3Tex(gx, gy), cc = t ? [1, 1, 1] : [.5, .55, .5];
+      const q = [x0, y0, 0, 0, 0, ...cc, x1, y0, 0, 1, 0, ...cc, x1, y1, 0, 1, 1, ...cc,
+                 x0, y0, 0, 0, 0, ...cc, x1, y1, 0, 1, 1, ...cc, x0, y1, 0, 0, 1, ...cc];
       if (t) { gl.bindTexture(gl.TEXTURE_2D, t); draw(new Float32Array(q), true); } else grey.push(...q);
     }
   if (grey.length) draw(new Float32Array(grey), false);
@@ -724,7 +812,11 @@ function render3D(c, hd, i, live, W, Hh) {
   const s4 = 2 ** (Z - 16) * TS;
   for (let bx = Math.floor((cwx - R) / s4); bx <= Math.floor((cwx + R) / s4); bx++)
     for (let by = Math.floor((cwy - R) / s4); by <= Math.floor((cwy + R) / s4); by++) {
-      const d = g3Bld(bx, by); if (d && d.length) draw(d, false);
+      const d = g3Bld(bx, by);
+      if (d) {
+        if (d.walls.length) draw(d.walls, false);
+        if (d.roofs.length) { if (d.tex) { gl.bindTexture(gl.TEXTURE_2D, d.tex); draw(d.roofs, true); } else draw(d.flat, false); }
+      }
     }
   // 番号と自分の印（HTMLで重ねる）
   const proj2 = (x, y, z) => { const w = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15]; if (w < 1) return null;
