@@ -46,6 +46,16 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
 #pv img{position:absolute;width:257px;height:257px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
 #zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
+#gl{position:absolute;left:0;top:0;width:100%;height:100%}
+#lbl{position:absolute;inset:0;pointer-events:none;z-index:3}
+.hp3{position:absolute;width:0;height:0}
+.hp3 i{position:absolute;left:-1px;top:0;width:2px;background:rgba(255,255,255,.85)}
+.hp3 b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
+.hp3.cur{z-index:2}.hp3.cur b{min-width:44px;height:44px;border-radius:22px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+.hp3.off b{background:var(--warn);color:#000}.hp3.done b{opacity:.45}
+#me3{position:absolute;width:0;height:0;z-index:4}
+#me3::before{content:"";position:absolute;left:-13px;top:-22px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
+#zoomBox #v3{font-size:15px}
 #zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
 #pv .hp{position:absolute;left:0;top:0;width:0;height:0}
 #pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
@@ -78,7 +88,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
     <div id="nextName">—</div>
     <div><span id="dist">—</span> <span class="mute" id="prog"></span></div>
     <div class="mute" id="gps">GPS待ち</div>
-    <div id="photo" hidden><div id="pv"></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="zIn">＋</button><button id="zOut">－</button></div></div>
+    <div id="photo" hidden><div id="pv"></div><canvas id="gl" hidden></canvas><div id="lbl"></div><div id="me3" hidden></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="v3">3D</button><button id="zIn">＋</button><button id="zOut">－</button></div></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
@@ -131,7 +141,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 {
 const $ = id => document.getElementById(id);
 const KEY = 'haitatsu-v1';
-let S = {houses: [], ann: 70, arr: 20, rate: 1.1, zoom: 1.6};
+let S = {houses: [], ann: 70, arr: 20, rate: 1.1, zoom: 1.6, view: '3d'};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
@@ -175,7 +185,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-9';
+const VERSION = '12月19日-10';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -493,6 +503,232 @@ function sideOf(h) {
   if (fwd < 0 || Math.abs(lat) < 3) return '';
   return lat < 0 ? '左' : '右';
 }
+// ---------- 3D（後ろ上から見る） ----------
+// 地面は航空写真（くっきり写真があればそれ）、建物は国土地理院の無料の地図データの形を立ち上げる。
+// 無料のデータには建物の高さがないので、種類で仮の高さを決める（普通の建物6m・堅ろう建物9m・高層20m）
+const G3 = {gl: null, prog: null, tex: {}, bld: {}, org: null, mpp: 0, ok: null, pending: false};
+function mvtDecode(buf) {
+  // 国土地理院のベクトルタイル（Mapbox Vector Tile）の「building」の形だけを取り出す
+  const b = new Uint8Array(buf); let p = 0;
+  const vint = () => { let r = 0, s = 0, c; do { c = b[p++]; r += (c & 127) * 2 ** s; s += 7; } while (c & 128); return r; };
+  const skip = w => { if (w === 0) vint(); else if (w === 1) p += 8; else if (w === 2) { const l = vint(); p += l; } else if (w === 5) p += 4; };
+  const out = [];
+  while (p < b.length) {
+    const t = vint(), f = t >> 3, w = t & 7;
+    if (f !== 3 || w !== 2) { skip(w); continue; }
+    const lend = vint() + p; let name = '', ext = 4096; const feats = [], keys = [], vals = [];
+    while (p < lend) {
+      const t2 = vint(), f2 = t2 >> 3, w2 = t2 & 7;
+      if (f2 === 1 && w2 === 2) { const l = vint(); name = new TextDecoder().decode(b.subarray(p, p + l)); p += l; }
+      else if (f2 === 5 && w2 === 0) ext = vint();
+      else if (f2 === 3 && w2 === 2) { const l = vint(); keys.push(new TextDecoder().decode(b.subarray(p, p + l))); p += l; }
+      else if (f2 === 4 && w2 === 2) {
+        const vend = vint() + p; let v = null;
+        while (p < vend) { const t3 = vint(), f3 = t3 >> 3, w3 = t3 & 7;
+          if (w3 === 0) { const n = vint(); v = f3 === 6 ? ((n % 2) ? -(n + 1) / 2 : n / 2) : n; }
+          else if (f3 === 1 && w3 === 2) { const l = vint(); v = new TextDecoder().decode(b.subarray(p, p + l)); p += l; }
+          else skip(w3); }
+        vals.push(v);
+      }
+      else if (f2 === 2 && w2 === 2) {
+        const fend = vint() + p; let type = 0, tags = [], geom = [];
+        while (p < fend) { const t3 = vint(), f3 = t3 >> 3, w3 = t3 & 7;
+          if (f3 === 3 && w3 === 0) type = vint();
+          else if ((f3 === 2 || f3 === 4) && w3 === 2) { const e = vint() + p, a = []; while (p < e) a.push(vint()); if (f3 === 2) tags = a; else geom = a; }
+          else skip(w3); }
+        feats.push({type, tags, geom});
+      }
+      else skip(w2);
+    }
+    if (name !== 'building') continue;
+    feats.forEach(ft => {
+      if (ft.type !== 3) return;
+      const pr = {}; for (let i = 0; i + 1 < ft.tags.length; i += 2) pr[keys[ft.tags[i]]] = vals[ft.tags[i + 1]];
+      const rings = []; let x = 0, y = 0, ring = null, i = 0;
+      while (i < ft.geom.length) {
+        const c = ft.geom[i++], id = c & 7, n = c >> 3;
+        if (id === 7) { if (ring) rings.push(ring); ring = null; continue; }
+        for (let k = 0; k < n; k++) {
+          const dx = ft.geom[i++], dy = ft.geom[i++];
+          x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1);
+          if (id === 1) { if (ring) rings.push(ring); ring = []; }
+          ring.push([x / ext, y / ext]);
+        }
+      }
+      if (ring && ring.length) rings.push(ring);
+      out.push({code: pr.ftCode, rings});
+    });
+  }
+  return out;
+}
+function earcut2(pts) {
+  // 穴のない多角形を三角形に分ける（左回りの点の並び）
+  const n = pts.length, idx = [...Array(n).keys()], tri = [];
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 5000) {
+    let cut = false;
+    for (let k = 0; k < idx.length; k++) {
+      const i0 = idx[(k + idx.length - 1) % idx.length], i1 = idx[k], i2 = idx[(k + 1) % idx.length];
+      const a = pts[i0], bb = pts[i1], c = pts[i2];
+      if (cross(a, bb, c) <= 0) continue;
+      let ear = true;
+      for (const m of idx) if (m !== i0 && m !== i1 && m !== i2 && inside(pts[m], a, bb, c)) { ear = false; break; }
+      if (!ear) continue;
+      tri.push(i0, i1, i2); idx.splice(k, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) tri.push(idx[0], idx[1], idx[2]);
+  return tri;
+}
+// タイルの外にはみ出した部分を切り落とす（隣のタイルの分と重ならないように）
+function clipUnit(ring) {
+  let pts = ring;
+  const edges = [[p => p[0] >= 0, (a, b) => { const t = (0 - a[0]) / (b[0] - a[0]); return [0, a[1] + t * (b[1] - a[1])]; }],
+                 [p => p[0] <= 1, (a, b) => { const t = (1 - a[0]) / (b[0] - a[0]); return [1, a[1] + t * (b[1] - a[1])]; }],
+                 [p => p[1] >= 0, (a, b) => { const t = (0 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), 0]; }],
+                 [p => p[1] <= 1, (a, b) => { const t = (1 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), 1]; }]];
+  for (const [ins, cut] of edges) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[(i + pts.length - 1) % pts.length], b = pts[i];
+      if (ins(b)) { if (!ins(a)) out.push(cut(a, b)); out.push(b); } else if (ins(a)) out.push(cut(a, b));
+    }
+    pts = out; if (pts.length < 3) return [];
+  }
+  return pts;
+}
+function toM(lat, lng) { const [x, y] = wpx(lat, lng); return [(x - G3.org[0]) * G3.mpp, -(y - G3.org[1]) * G3.mpp]; }
+function g3Init() {
+  if (G3.ok !== null) return G3.ok;
+  const cv = $('gl'), gl = cv.getContext('webgl', {antialias: true});
+  if (!gl) return G3.ok = false;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec2 u;attribute vec3 c;uniform mat4 m;varying vec2 vu;varying vec3 vc;varying float d;void main(){gl_Position=m*vec4(p,1.);vu=u;vc=c;d=gl_Position.w;}'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D t;uniform float useT;varying vec2 vu;varying vec3 vc;varying float d;void main(){vec3 col=useT>.5?texture2D(t,vu).rgb:vc;float f=clamp((d-150.)/250.,0.,.7);gl_FragColor=vec4(mix(col,vec3(.78,.84,.9),f),1.);}'));
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return G3.ok = false;
+  G3.gl = gl; G3.prog = pr;
+  G3.loc = {p: gl.getAttribLocation(pr, 'p'), u: gl.getAttribLocation(pr, 'u'), c: gl.getAttribLocation(pr, 'c'), m: gl.getUniformLocation(pr, 'm'), useT: gl.getUniformLocation(pr, 'useT')};
+  G3.buf = gl.createBuffer();
+  return G3.ok = true;
+}
+function g3Tex(tx, ty) {
+  const k = tx + '/' + ty; let t = G3.tex[k];
+  if (t) return t.ready ? t.tex : null;
+  const gl = G3.gl; t = G3.tex[k] = {ready: false, tex: gl.createTexture()};
+  const im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    t.ready = true; g3Again();
+  };
+  im.onerror = () => { delete G3.tex[k]; };
+  im.src = sharp.get(k) || (repoSharp.has(k) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
+  return null;
+}
+function g3Bld(bx, by) {
+  // z16のベクトルタイル1枚分の建物を、地面からの立体（三角形の並び）にしておく
+  const k = bx + '/' + by; if (G3.bld[k]) return G3.bld[k].data;
+  G3.bld[k] = {data: null};
+  fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/16/${bx}/${by}.pbf`).then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+    if (!buf) return;
+    const v = [], s4 = 2 ** (Z - 16) * TS;
+    mvtDecode(buf).forEach(f => {
+      const h = f.code === 3103 ? 20 : f.code === 3102 ? 9 : f.code === 3111 ? 3 : 6;
+      let ring = f.rings[0]; if (!ring || ring.length < 3) return;
+      const fst = ring[0], lst = ring[ring.length - 1];
+      if (fst[0] === lst[0] && fst[1] === lst[1]) ring = ring.slice(0, -1);
+      ring = clipUnit(ring); if (ring.length < 3) return;
+      ring = ring.map(([x, y]) => [((bx + x) * s4 - G3.org[0]) * G3.mpp, -((by + y) * s4 - G3.org[1]) * G3.mpp]);
+      // 左回りにそろえる
+      let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]);
+      if (a < 0) ring.reverse();
+      const roof = [0.93, 0.9, 0.84];
+      earcut2(ring).forEach(i => v.push(ring[i][0], ring[i][1], h, 0, 0, ...roof));
+      for (let i = 0; i < ring.length; i++) {
+        const A = ring[i], B = ring[(i + 1) % ring.length];
+        const nx = B[1] - A[1], ny = -(B[0] - A[0]), L = Math.hypot(nx, ny) || 1;
+        const sd = 0.55 + 0.35 * Math.max(0, (nx * 0.5 + ny * -0.8) / L) + 0.1 * Math.abs(nx / L);
+        const c = [0.86 * sd, 0.8 * sd, 0.7 * sd];
+        v.push(A[0], A[1], 0, 0, 0, ...c, B[0], B[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c,
+               A[0], A[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c, A[0], A[1], h, 0, 0, ...c);
+      }
+    });
+    G3.bld[k].data = new Float32Array(v); g3Again();
+  }).catch(() => {});
+  return null;
+}
+function g3Again() { if (G3.pending) return; G3.pending = true; requestAnimationFrame(() => { G3.pending = false; renderDeliver(); }); }
+function mat4mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+function render3D(c, hd, i, live, W, Hh) {
+  const gl = G3.gl, cv = $('gl'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+  if (!G3.org) { G3.org = wpx(c.lat, c.lng); G3.mpp = 156543.03 * Math.cos(c.lat * Math.PI / 180) / 2 ** Z / TS * 256; }
+  const [px, py] = toM(c.lat, c.lng), a = hd * Math.PI / 180, fx = Math.sin(a), fy = Math.cos(a);
+  const k = Math.min(3, Math.max(1, +S.zoom || 1.6)), dbg = window.__g3cam || {}, back = (dbg.back ?? 70) / k, up = (dbg.up ?? 48) / k;
+  // 自分の少し先を見る。カメラは後ろ上
+  const tx = px + fx * 18 / k, ty = py + fy * 18 / k, ex = px - fx * back, ey = py - fy * back, ez = up;
+  let zx = ex - tx, zy = ey - ty, zz = ez; const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  let xx = -zy, xy = zx, xz = 0; const xl = Math.hypot(xx, xy); xx /= xl; xy /= xl;   // 右向き = up × z
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  const view = new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+    -(xx * ex + xy * ey + xz * ez), -(yx * ex + yy * ey + yz * ez), -(zx * ex + zy * ey + zz * ez), 1]);
+  const f = 1 / Math.tan(25 * Math.PI / 180), asp = W / Hh, n = 1, far = 900;
+  const proj = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + n) / (n - far), -1, 0, 0, 2 * far * n / (n - far), 0]);
+  const mvp = mat4mul(proj, view);
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(0.66, 0.78, 0.9, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.useProgram(G3.prog); gl.uniformMatrix4fv(G3.loc.m, false, mvp);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf);
+  const L = G3.loc, st = 32;
+  gl.enableVertexAttribArray(L.p); gl.enableVertexAttribArray(L.u); gl.enableVertexAttribArray(L.c);
+  const draw = (arr, useT) => {
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+    gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, st, 0); gl.vertexAttribPointer(L.u, 2, gl.FLOAT, false, st, 12); gl.vertexAttribPointer(L.c, 3, gl.FLOAT, false, st, 20);
+    gl.uniform1f(L.useT, useT ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, arr.length / 8);
+  };
+  // 地面：見える範囲の写真のマス
+  const [cwx, cwy] = wpx(c.lat, c.lng), R = 300 / G3.mpp;
+  const grey = [];
+  for (let gx = Math.floor((cwx - R) / TS); gx <= Math.floor((cwx + R) / TS); gx++)
+    for (let gy = Math.floor((cwy - R) / TS); gy <= Math.floor((cwy + R) / TS); gy++) {
+      const x0 = (gx * TS - G3.org[0]) * G3.mpp, x1 = x0 + TS * G3.mpp, y0 = -(gy * TS - G3.org[1]) * G3.mpp, y1 = y0 - TS * G3.mpp;
+      const q = [x0, y0, 0, 0, 0, .5, .55, .5, x1, y0, 0, 1, 0, .5, .55, .5, x1, y1, 0, 1, 1, .5, .55, .5,
+                 x0, y0, 0, 0, 0, .5, .55, .5, x1, y1, 0, 1, 1, .5, .55, .5, x0, y1, 0, 0, 1, .5, .55, .5];
+      const t = g3Tex(gx, gy);
+      if (t) { gl.bindTexture(gl.TEXTURE_2D, t); draw(new Float32Array(q), true); } else grey.push(...q);
+    }
+  if (grey.length) draw(new Float32Array(grey), false);
+  // 建物（z16のタイル）
+  const s4 = 2 ** (Z - 16) * TS;
+  for (let bx = Math.floor((cwx - R) / s4); bx <= Math.floor((cwx + R) / s4); bx++)
+    for (let by = Math.floor((cwy - R) / s4); by <= Math.floor((cwy + R) / s4); by++) {
+      const d = g3Bld(bx, by); if (d && d.length) draw(d, false);
+    }
+  // 番号と自分の印（HTMLで重ねる）
+  const proj2 = (x, y, z) => { const w = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15]; if (w < 1) return null;
+    return [(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / w * W / 2 + W / 2, Hh / 2 - (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / w * Hh / 2]; };
+  const lb = $('lbl'); lb.innerHTML = '';
+  H().forEach((o, j) => {
+    const [x, y] = toM(o.lat, o.lng); if (Math.hypot(x - px, y - py) > 250 && j !== i) return;
+    const top = proj2(x, y, j === i ? 13 : 9), bot = proj2(x, y, 0); if (!top || !bot) return;
+    if (top[0] < -30 || top[0] > W + 30 || top[1] < -30 || top[1] > Hh + 30) return;
+    const d = document.createElement('div');
+    d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
+    d.style.left = top[0] + 'px'; d.style.top = top[1] + 'px';
+    d.innerHTML = `<i style="height:${Math.max(0, bot[1] - top[1])}px"></i><b>${j + 1}</b>`;
+    lb.appendChild(d);
+  });
+  const me = live ? proj2(px, py, 0) : null;
+  $('me3').hidden = !me; if (me) { $('me3').style.left = me[0] + 'px'; $('me3').style.top = me[1] + 'px'; }
+}
+
 function renderPhoto(i) {
   const box = $('photo'), pv = $('pv'), hs = H(), h = hs[i];
   if (!h || $('vDeliver').hidden) return;
@@ -505,6 +741,10 @@ function renderPhoto(i) {
   if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
   // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
   let target = -hd; while (target - rot > 180) target -= 360; while (target - rot < -180) target += 360; rot = target;
+  const use3d = S.view === '3d' && g3Init();
+  $('gl').hidden = !use3d; pv.hidden = use3d; $('lbl').hidden = !use3d; $('v3').textContent = use3d ? '真上' : '3D';
+  if (use3d) { $('me').hidden = true; render3D(c, hd, i, live, W, Hh); }
+  else { $('me3').hidden = true;
   const k = Math.min(3, Math.max(1, +S.zoom || 1.6));   // 拡大の倍率（＋－で変えられる）
   pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg) scale(${k})`;
   const [cx, cy] = wpx(c.lat, c.lng), R = Math.hypot(W, Hh) / k;
@@ -530,6 +770,7 @@ function renderPhoto(i) {
     pv.appendChild(d);
   });
   $('me').hidden = !live; $('me').style.top = ay + 'px';
+  }
   // 次の家が進む方向のどっち側か（自分から見て）。すぐ近くでは向きがぶれるので出さない
   let side = '';
   if (live && heading != null) {
@@ -847,6 +1088,7 @@ $('tabSet').onclick = () => switchTab('set');
 $('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
 const zoomBy = f => { S.zoom = Math.round(Math.min(3, Math.max(1, (+S.zoom || 1.6) * f)) * 10) / 10; save(); renderDeliver(); };
 $('zIn').onclick = () => zoomBy(1.25);
+$('v3').onclick = () => { S.view = S.view === '3d' ? 'top' : '3d'; save(); renderDeliver(); };
 $('zOut').onclick = () => zoomBy(0.8);
 $('freshBtn').onclick = () => { askMotion(); clearProg(); startRun(true); };
 $('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
