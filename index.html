@@ -210,7 +210,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月21日-1';
+const VERSION = '12月21日-2';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -285,10 +285,12 @@ function startRun(fresh) {
   if (!H().length) { switchTab('list'); return; }
   if (rec) toggleRec();
   const p = fresh ? null : loadProg();
-  locating = (p || fresh) ? 0 : Date.now();   // 続きの記録がなければ、GPSで今いる場所に一番近い家から始める
+  // 「最初の家から始める」以外は、GPSで今いる場所に一番近い家から始める（続きの記録があってもそちらを優先）。
+  // 15秒たっても正確な位置が来なければ、そのときの位置（誤差50mまで）で決める
+  locating = fresh ? 0 : Date.now(); resumeP = p;
   running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0;
   visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
-  if (p) { announced[idx] = true; say(`つづきから。${idx + 1}軒目、次、${labelAt(idx)}`); } else say('スタート');
+  say(locating ? 'スタート。今の場所をさがしています' : 'スタート');
   keepAwake(); startGPS();
   $('startBtn').textContent = '配達おわり'; $('startBtn').className = 'big stop';
   $('alert').hidden = true;
@@ -309,20 +311,28 @@ function goTo(i, speak) {
   renderDeliver();
 }
 
-// 続きの記録がないときは、スタートしてから最初に来た正確な位置で、30m以内の一番近い家から始める。
-// ずれていたら「1軒戻る・進む」で直せる
-let locating = 0;
+// スタートしてから最初に来た正確な位置（誤差30m以内）で、60m以内の一番近い家を「次に配る家」にする。
+// 開き直したときも、前の件数ではなく今いる場所から数える。その家より前は配ったことにする。
+// 今の家（続きの家・1軒目）が着いたとみなす距離の中なら、隣の家と取り違えないようにそのまま。
+// 60m以内に家がなければ、続きの記録（なければ1軒目）から。ずれていたら「1軒戻る・進む」で直せる
+const LOCATE_R = 60;
+let locating = 0, resumeP = null;
+function resumeSay() {
+  if (idx >= H().length) return;
+  announced[idx] = true;
+  say(resumeP ? `つづきから。${idx + 1}軒目、次、${labelAt(idx)}` : `${idx + 1}軒目、${labelAt(idx)}、から`);
+  renderDeliver();
+}
 function locateStart() {
   const hs = H();
   locating = 0;
-  if (visited.some(v => v)) return false;
-  if (dist(pos, hs[0]) < S.arr) return false;   // 1軒目に着いたとみなす距離の中なら、いつも通り1軒目から（隣の家と取り違えない）
-  let k = -1, best = 30;
-  hs.forEach((h, j) => { const d = dist(pos, h); if (d < best) { best = d; k = j; } });
-  if (k <= 0) return false;
-  for (let m = 0; m < k; m++) visited[m] = true;
+  let k = -1, best = LOCATE_R;
+  if (idx < hs.length && dist(pos, hs[idx]) < S.arr) k = idx;
+  else hs.forEach((h, j) => { const d = dist(pos, h); if (d < best) { best = d; k = j; } });
+  if (k < 0) { resumeSay(); return true; }
+  for (let m = 0; m < hs.length; m++) { visited[m] = m < k; reached[m] = m < k; announced[m] = false; }
   idx = k; announced[k] = true;
-  say(`${k + 1}軒目、${labelAt(k)}、から。ちがったら、戻るか進むで直してください`);
+  say(`今の場所、${k + 1}軒目、${labelAt(k)}、から。ちがったら、戻るか進むで直してください`);
   renderDeliver();
   return true;
 }
@@ -346,8 +356,8 @@ function step() {
   if (!running || !pos) { renderDeliver(); return; }
   if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
   if (locating) {
-    if (Date.now() - locating > 15000) locating = 0;
-    else if (pos.acc <= 30 && locateStart()) return;
+    if (Date.now() - locating > 15000) { locateStart(); return; }   // 15秒たったら、誤差が少し大きくても今の位置で決める
+    else { if (pos.acc <= 30) locateStart(); else renderDeliver(); return; }   // 場所が決まるまでは数えない
   }
   const hs = H();
   if (idx >= hs.length) return;
