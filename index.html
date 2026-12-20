@@ -224,7 +224,7 @@ function trackStill(gs, same) {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月21日-5';
+const VERSION = '12月21日-6';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -302,7 +302,7 @@ function startRun(fresh) {
   // 「最初の家から始める」以外は、GPSで今いる場所に一番近い家から始める（続きの記録があってもそちらを優先）。
   // 15秒たっても正確な位置が来なければ、そのときの位置（誤差50mまで）で決める
   locating = fresh ? 0 : Date.now(); resumeP = p;
-  running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0; nearIdx = -1; slowAt = 0; warnAt = 0;
+  running = true; idx = p ? p.idx : 0; sp = null; sayQ = []; dStopAt = null; lastCount = 0; nearIdx = -1; slowAt = 0; warnAt = 0;
   visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
   say(locating ? 'スタート。今の場所をさがしています' : 'スタート');
   keepAwake(); startGPS();
@@ -355,17 +355,50 @@ function locateStart() {
 // 止まったままGPSだけが数m跳んでも、同じ停車で2軒数えないように、速さも見る（25m跳んだら区切る）
 let dStopAt = null;
 function nextIdx(from) { let i = from; while (i < H().length && visited[i]) i++; return i; }
-// head：数えた家の番号「3軒目」など。次の家の読み上げの前に付けて1回で言う（say は前の読み上げを止めるため）
+// head：数えた家の番号「3軒目」など。止まって数えたときは、次の家の名前もいっしょに1回で言う（say は前の読み上げを止めるため）
 function announceNext(afterWarn, head) {
   const hs = H(), pre = head ? head + '。' : '';
-  if (idx >= hs.length) { say(pre + '全部おわり。おつかれさまでした'); stopRun(); return false; }
-  if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
+  if (idx >= hs.length) { say(flushQ() + pre + '全部おわり。おつかれさまでした'); stopRun(); return false; }
+  if (head) { announced[idx] = true; const sd = sideOf(hs[idx]); sayStill(pre + '次、' + labelAt(idx) + (sd ? '、' + sd : '')); return true; }
+  if (!announced[idx] && dist(sp || pos, hs[idx]) < S.ann && !moving()) {
     announced[idx] = true;
-    const sd = sideOf(hs[idx]), msg = '次、' + labelAt(idx) + (sd ? '、' + sd : '');
-    if (afterWarn) setTimeout(() => say(msg), 3500); else say(pre + msg);
-  } else if (head && !afterWarn) say(head);
+    const sd = sideOf(hs[idx]); sayStill('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
+  }
   return true;
 }
+
+// ---------- 走っているあいだは喋らない ----------
+// 走っている＝GPSの速さが時速5キロ以上か、加速度センサーの揺れが大きい（下の MOVE_T）。
+// そのあいだの知らせ（飛ばしたかも など）はためておき、次に止まったときにまとめて言う。
+// 家に近づいたときの「次、〇〇」は走っているあいだは言わない（止まって数えたときに次の家の名前を言う）
+let sayQ = [];
+const moving = () => speed >= 1.5 || motionRms(1500) >= MOVE_T;
+function flushQ() { const t = sayQ.length ? sayQ.join('。') + '。' : ''; sayQ = []; return t; }
+function sayStill(text) {
+  if (moving()) { if (!sayQ.includes(text)) { sayQ.push(text); if (sayQ.length > 3) sayQ.shift(); } return; }
+  say(flushQ() + text);
+}
+
+// ---------- GPSの点を配達の道すじに寄せる ----------
+// 道すじ＝家を配る順につないだ線。今の家の1軒前から3軒先までの区間だけを使う（となりの道の家に引っぱられない）。
+// 線から40m以上はなれているとき（道すじの外）は寄せない。GPSが横にずれても、道にそって何軒目かで判断できる
+let sp = null;
+function snapRoute(p) {
+  const hs = H();
+  if (!p || hs.length < 2 || idx >= hs.length) return p;
+  const r = Math.PI / 180, kx = 111320 * Math.cos(p.lat * r), ky = 110540;
+  const a0 = Math.max(0, idx - 1), a1 = Math.min(hs.length - 1, idx + 3);
+  let best = null, bd = 40;
+  for (let j = a0; j < a1; j++) {
+    const A = hs[j], B = hs[j + 1];
+    const ax = (A.lng - p.lng) * kx, ay = (A.lat - p.lat) * ky, vx = (B.lng - A.lng) * kx, vy = (B.lat - A.lat) * ky, L = vx * vx + vy * vy;
+    const t = L ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L)) : 0;
+    const qx = ax + vx * t, qy = ay + vy * t, d = Math.hypot(qx, qy);
+    if (d < bd) { bd = d; best = {lat: p.lat + qy / ky, lng: p.lng + qx / kx, acc: p.acc}; }
+  }
+  return best || p;
+}
+
 function step() {
   if (!running || !pos) { renderDeliver(); return; }
   if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
@@ -375,17 +408,19 @@ function step() {
   }
   const hs = H();
   if (idx >= hs.length) return;
+  sp = snapRoute(pos);
 
   // 止まったら（2.5秒）、まだ配っていない次の3軒のうち、止まった場所に一番近い家（「止まった家を探す範囲」初期25m以内）を配ったことにして
   // 「〇軒目」と言う。GPSのぶれで隣の家を選ばないよう、次の家が範囲内なら、先の家は次の家より8m以上近いときだけ選ぶ。
   // 1回止まって数えるのは1軒だけ。範囲内に家がなければ（信号など）数えない。数え違いは「1軒戻る・進む」で直す
   if (dStopAt) { const dd = dist(dStopAt, pos); if ((dd >= 10 && speed >= 1.5) || dd >= 25) dStopAt = null; }
-  if (stillFor(2500) && !dStopAt) {
+  // 加速度センサーが使えるときは、揺れが小さい（本当に止まっている）ことも確かめてから数える
+  if (stillFor(2500) && !dStopAt && !(motionRms(1500) >= MOVE_T)) {
     const R = +S.near || 25, cand = [];
     for (let j = idx; j < hs.length && cand.length < 3; j++) if (!visited[j] && !hs[j].off) cand.push(j);
     let k = -1, best = R;
-    for (const j of cand) { const dj = dist(pos, hs[j]); if (dj < best) { best = dj; k = j; } }
-    if (k > cand[0] && dist(pos, hs[cand[0]]) < Math.min(R, best + 8)) k = cand[0];
+    for (const j of cand) { const dj = dist(sp, hs[j]); if (dj < best) { best = dj; k = j; } }
+    if (k > cand[0] && dist(sp, hs[cand[0]]) < Math.min(R, best + 8)) k = cand[0];
     if (k >= 0) {
       dStopAt = {lat: pos.lat, lng: pos.lng};
       // 同じ場所（5m以内）に続けて登録した家は、1回止まれば全部「配った」にする（1か所で何軒も配るとき）
@@ -405,11 +440,12 @@ function step() {
     }
   }
 
-  const h = hs[idx], d = dist(pos, h), zone = (+S.near || 25) + 10;
-  if (!announced[idx] && d < S.ann) {
+  const h = hs[idx], d = dist(sp, h), zone = (+S.near || 25) + 10;
+  // 次の家の名前は、走っていないとき（信号待ちなど）だけ言う。家の前（範囲の中）で止まったときは、数えるときに言うのでここでは言わない
+  if (!announced[idx] && d < S.ann && d >= (+S.near || 25) && !moving()) {
     announced[idx] = true; buzz(200);
     const sd = sideOf(h);
-    say('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
+    sayStill('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
   }
   // 休みの家は止まらなくていいので、近くまで来たら次の家へ
   if (h.off && d < zone) {
@@ -418,18 +454,20 @@ function step() {
     return;
   }
   // 家の近く（範囲＋10m）を通ったときの一番遅い速さを覚えておく。ゆっくりだった時刻も覚えておく
-  if (d < zone) { reached[idx] = true; if (nearIdx !== idx) { nearIdx = idx; nearMin = speed; } else nearMin = Math.min(nearMin, speed); }
-  if (speed < 1.5) slowAt = Date.now();
+  // 揺れが大きいときは、GPSの速さが小さく出ても走っているとみなす
+  const v = moving() ? Math.max(speed, 2) : speed;
+  if (d < zone) { reached[idx] = true; if (nearIdx !== idx) { nearIdx = idx; nearMin = v; } else nearMin = Math.min(nearMin, v); }
+  if (v < 1.5) slowAt = Date.now();
   // 今の家から50m以上離れ、その家の近くを通ったか、先の家の近く（範囲＋10m）まで来ていたら、次の家へ進める。
   // ゆっくりになっていたら（止まりきらなかった配達）黙って進む。速いまま走り抜けた家だけ、まとめて1回「飛ばしたかも」と言う
   const fast = [];
   let moved = false;
   while (idx < hs.length) {
-    const hh = hs[idx], dh = dist(pos, hh);
+    const hh = hs[idx], dh = dist(sp, hh);
     if (dh <= zone + 15) break;
     // 近くを通っていなくても、先の家（5軒先まで）の方が今いる場所に近ければ、もう通り過ぎている
     let jn = -1, bj = zone;
-    for (let j = idx + 1, c = 0; j < hs.length && c < 5; j++) if (!visited[j] && !hs[j].off) { c++; const dj = dist(pos, hs[j]); if (dj < bj) { bj = dj; jn = j; } }
+    for (let j = idx + 1, c = 0; j < hs.length && c < 5; j++) if (!visited[j] && !hs[j].off) { c++; const dj = dist(sp, hs[j]); if (dj < bj) { bj = dj; jn = j; } }
     if (!reached[idx] && jn < 0) break;
     const slow = nearIdx === idx ? nearMin < 1.5 : Date.now() - slowAt < 15000;
     if (!visited[idx] && !hh.off) { if (slow) lastCount = idx + 1; else fast.push(hh.name); }
@@ -437,6 +475,7 @@ function step() {
   }
   if (fast.length) warnMissed(fast);
   if (moved && !announceNext(fast.length > 0)) return;
+  if (sayQ.length && !moving()) say(flushQ());   // 止まったら、ためておいた知らせを言う
   renderDeliver();
 }
 let nearIdx = -1, nearMin = Infinity, slowAt = 0;
@@ -451,7 +490,7 @@ function warnMissed(names) {
   if (now - warnAt < 30000) { warnNames = warnNames.concat(names); buzz(150); showMissed(warnNames); return; }
   warnAt = now; warnNames = names.slice();
   buzz([300, 150, 300, 150, 300]);
-  say('止まって。' + names.join('、') + '、飛ばしたかも');
+  sayStill(names.join('、') + '、飛ばしたかも');
   showMissed(names);
 }
 
@@ -930,6 +969,7 @@ function renderPhoto(i) {
   // GPSの今の位置にいちばん近い家（40m以内）。地図に青い縁で出し、左下に「今ここ N軒目」と出す。
   // 数えている次の家（緑）か、いま数えた家と同じなら青、ちがえば黄色で「次はM軒目」と並べる（合っているかひと目でわかる）
   gpsNear = -1;
+  // ここは道すじに寄せる前の生のGPSで見る（寄せると今の数えに引っぱられて、ずれに気づけない）
   if (live) { let bd = 40; hs.forEach((o, j) => { const dj = dist(pos, o); if (dj < bd) { bd = dj; gpsNear = j; } }); }
   const ga = $('gpsAt');
   if (!live) ga.hidden = true;
@@ -1057,6 +1097,17 @@ function recTick() {
 // ---------- 振って登録／振って「配った」 ----------
 // iPhoneは動きセンサーの許可が要る（ボタンを押したときに聞く）
 let motionOK = false, peaks = [], lastShake = 0;
+// 加速度センサーの揺れ（重力をのぞく）の強さを、直近の数秒だけ覚えておく。
+// MOVE_T：これより揺れていたら走っている（または歩いている）とみなす。止まったバイクのエンジンの振動はこれより小さい見込み（実車では未確認）
+const MOVE_T = 1.5;
+let motionBuf = [];
+function motionAdd(t, g) { motionBuf.push([t, g]); while (motionBuf.length && t - motionBuf[0][0] > 5000) motionBuf.shift(); }
+// 直近 ms ミリ秒の揺れの強さ（二乗平均）。センサーの値が来ていなければ null（そのときはGPSだけで判断する）
+function motionRms(ms) {
+  const now = Date.now(); if (!motionBuf.length || now - motionBuf[motionBuf.length - 1][0] > 1000) return null;
+  let s2 = 0, n = 0; for (const [t, g] of motionBuf) if (now - t <= ms) { s2 += g * g; n++; }
+  return n ? Math.sqrt(s2 / n) : null;
+}
 function askMotion() {
   if (motionOK) return;
   const D = window.DeviceMotionEvent;
@@ -1071,6 +1122,7 @@ function listenMotion() {
     if (!a) return;
     const g = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
     const now = Date.now();
+    motionAdd(now, g);
     if (g > 18 && (!peaks.length || now - peaks[peaks.length - 1] > 120)) peaks.push(now);
     peaks = peaks.filter(t => now - t < 1200);
     // 1.2秒以内に強く3回ふったら1回とみなす（段差の揺れでは反応しにくく）
@@ -1319,7 +1371,7 @@ $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
 loadSharp(); loadRepoSharp();
-window.__test = {get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(v, false); trackHeading(null); }, fix: (p, gs, t) => { pos = p; onFix(t, gs, null); }, startRun, get idx() { return idx; }};
+window.__test = {motion: g => motionAdd(Date.now(), g), get sayQ() { return sayQ.slice(); }, get sp() { return sp; }, get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(v, false); trackHeading(null); }, fix: (p, gs, t) => { pos = p; onFix(t, gs, null); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
