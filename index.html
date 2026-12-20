@@ -142,6 +142,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
   <div class="card">
     <label>何メートル手前で知らせる<input id="sAnn" type="number" inputmode="numeric"></label>
     <label>家に着いたとみなす距離（メートル）<input id="sArr" type="number" inputmode="numeric"></label>
+    <label>止まったら次の家として数える距離（メートル）<input id="sStop" type="number" inputmode="numeric"></label>
     <label>読み上げの速さ（0.7〜1.5）<input id="sRate" type="number" step="0.1" inputmode="decimal"></label>
   </div>
   <div class="card">
@@ -163,7 +164,7 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 {
 const $ = id => document.getElementById(id);
 const KEY = 'haitatsu-v1';
-let S = {houses: [], ann: 70, arr: 20, rate: 1.1, zoom: 1.6, view: '3d'};
+let S = {houses: [], ann: 70, arr: 20, stopR: 40, rate: 1.1, zoom: 1.6, view: '3d'};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
@@ -171,7 +172,9 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 let jaVoice = null;
 const pickVoice = () => { jaVoice = speechSynthesis.getVoices().find(v => v.lang.startsWith('ja')) || null; };
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+let said = [];   // テスト用：読み上げた言葉の控え
 function say(text) {
+  said.push(text); if (said.length > 30) said.shift();
   if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -207,7 +210,7 @@ function trackStill() {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月19日-16';
+const VERSION = '12月21日-1';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -245,7 +248,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
 
 // ---------- 配達ロジック ----------
-let running = false, idx = 0, visited = [], reached = [], announced = [];
+let running = false, idx = 0, visited = [], reached = [], announced = [], lastCount = 0;   // lastCount: 最後に数えた家の番号（1から）
 let speed = 0, lastFix = null;   // m/s
 const H = () => S.houses;
 const cnt = h => Math.max(1, +h.n || 1);   // その家に配る枚数
@@ -283,7 +286,7 @@ function startRun(fresh) {
   if (rec) toggleRec();
   const p = fresh ? null : loadProg();
   locating = (p || fresh) ? 0 : Date.now();   // 続きの記録がなければ、GPSで今いる場所に一番近い家から始める
-  running = true; idx = p ? p.idx : 0; dStopAt = null;
+  running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0;
   visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
   if (p) { announced[idx] = true; say(`つづきから。${idx + 1}軒目、次、${labelAt(idx)}`); } else say('スタート');
   keepAwake(); startGPS();
@@ -299,7 +302,7 @@ function stopRun() {
   renderDeliver();
 }
 function goTo(i, speak) {
-  idx = Math.max(0, Math.min(H().length, i));
+  idx = Math.max(0, Math.min(H().length, i)); lastCount = 0;
   if (idx < H().length) { visited[idx] = false; reached[idx] = false; announced[idx] = false; }
   if (idx >= H().length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
   if (speak) { announced[idx] = true; say('次、' + labelAt(idx)); }
@@ -324,17 +327,19 @@ function locateStart() {
   return true;
 }
 
-// 停車の区切り：速くなったか、止まった場所から6m以上動いたら次の停車
+// 停車の区切り：止まった場所から10m以上、走って離れたら次の停車。
+// 止まったままGPSだけが数m跳んでも、同じ停車で2軒数えないように、速さも見る（25m跳んだら区切る）
 let dStopAt = null;
 function nextIdx(from) { let i = from; while (i < H().length && visited[i]) i++; return i; }
-function announceNext(afterWarn) {
-  const hs = H();
-  if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return false; }
+// head：数えた家の番号「3軒目」など。次の家の読み上げの前に付けて1回で言う（say は前の読み上げを止めるため）
+function announceNext(afterWarn, head) {
+  const hs = H(), pre = head ? head + '。' : '';
+  if (idx >= hs.length) { say(pre + '全部おわり。おつかれさまでした'); stopRun(); return false; }
   if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
     announced[idx] = true;
     const sd = sideOf(hs[idx]), msg = '次、' + labelAt(idx) + (sd ? '、' + sd : '');
-    if (afterWarn) setTimeout(() => say(msg), 3500); else say(msg);
-  }
+    if (afterWarn) setTimeout(() => say(msg), 3500); else say(pre + msg);
+  } else if (head && !afterWarn) say(head);
   return true;
 }
 function step() {
@@ -349,12 +354,17 @@ function step() {
 
   // 停車したら、近くのまだ配っていない家（今の家から5軒先まで）のうち一番近い1軒を「配った」にする。
   // 家どうしが近くても、止まるたびに1軒ずつ数える
-  if (dStopAt && (speed > 2.5 || dist(dStopAt, pos) >= 6)) dStopAt = null;
-  if (stillFor(1500) && !dStopAt) {
-    // 次に配る予定の家が近く（着いたとみなす距離以内）にあれば、近さより順番を優先してその家にする。
-    // GPSのずれで隣の家の方が近く見えても、取り違えて「飛ばしたかも」と言わないため
-    let k = -1, best = Infinity;
-    if (!visited[idx] && !hs[idx].off && dist(pos, hs[idx]) < S.arr) k = idx;
+  if (dStopAt) { const dd = dist(dStopAt, pos); if ((dd >= 10 && speed >= 1.5) || dd >= 25) dStopAt = null; }
+  if (stillFor(2000) && !dStopAt) {
+    // GPSはずれるので、止まったら順番を優先する：次に配る家（休みは飛ばす）が「止まったら数える距離」
+    // （初期40m）の中なら、その家を配ったことにして1軒進み「〇軒目」と言う。1回止まって数えるのは1軒だけ。
+    // 遠くで止まった（信号など）ときは数えない。数え違いは「1軒戻る・進む」で直す
+    let k = -1, best = Infinity, nx = idx;
+    while (nx < hs.length && (visited[nx] || hs[nx].off)) nx++;
+    if (nx < hs.length && dist(pos, hs[nx]) < (+S.stopR || 40)) {
+      k = nx;
+      for (let m = idx; m < nx; m++) visited[m] = true;   // 間の休みの家は飛ばす
+    }
     else for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
       const dj = dist(pos, hs[j]);
       if (!visited[j] && !hs[j].off && dj < S.arr && dj < best) { best = dj; k = j; }
@@ -371,8 +381,8 @@ function step() {
       for (let m = idx; m < a; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
       if (missed.length) warnMissed(missed);
       for (let m = idx; m < a; m++) visited[m] = true;
-      idx = nextIdx(z + 1);
-      announceNext(missed.length > 0);
+      idx = nextIdx(z + 1); lastCount = z + 1;
+      announceNext(missed.length > 0, `${z + 1}軒目`);
       renderDeliver(); return;
     }
   }
@@ -438,7 +448,7 @@ function renderDeliver() {
   $('nextName').textContent = h.name + (h.off ? '（休み）' : (cnt(h) > 1 ? `（${cnt(h)}枚）` : ''));
   $('nextName').className = h.off ? 'off' : '';
   $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
-  $('prog').textContent = `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
+  $('prog').textContent = (running && lastCount ? `✓${lastCount}軒目 → ` : '') + `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
   renderPhoto(Math.min(idx, hs.length - 1));
   if (running) saveProg();
 }
@@ -1041,10 +1051,10 @@ function onShake() {
     const hs = H();
     visited[idx] = true; reached[idx] = true;
     dStopAt = {lat: pos.lat, lng: pos.lng};                    // 同じ停車で次の家まで数えない
-    buzz(80);
+    buzz(80); lastCount = idx + 1;
     idx = nextIdx(idx + 1);
-    if (idx >= hs.length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
-    announced[idx] = true; say('次、' + labelAt(idx));
+    if (idx >= hs.length) { say(`${lastCount}軒目。全部おわり。おつかれさまでした`); stopRun(); return; }
+    announced[idx] = true; say(`${lastCount}軒目。次、` + labelAt(idx));
     renderDeliver();
   }
 }
@@ -1203,7 +1213,7 @@ function bindNum(id, key) {
   $(id).value = S[key];
   $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { S[key] = v; save(); } $(id).value = S[key]; };
 }
-bindNum('sAnn', 'ann'); bindNum('sArr', 'arr'); bindNum('sRate', 'rate');
+bindNum('sAnn', 'ann'); bindNum('sArr', 'arr'); bindNum('sStop', 'stopR'); bindNum('sRate', 'rate');
 // iPhoneでは共有メニューが出るので、AirDropでそのままMacへ送れる
 $('expBtn').onclick = async () => {
   const name = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json';
@@ -1221,7 +1231,7 @@ $('impFile').onchange = async e => {
     const d = JSON.parse(await e.target.files[0].text());
     e.target.value = '';
     if (d.kind === 'haitatsu-photos') { await importSharp(d); return; }
-    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sRate','rate'); }
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sStop','stopR'); bindNum('sRate','rate'); }
   } catch (err) {}
 };
 $('sharpClr').onclick = async () => {
@@ -1268,7 +1278,7 @@ $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
 loadSharp(); loadRepoSharp();
-window.__test = {cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
+window.__test = {get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
