@@ -199,18 +199,24 @@ function updateSpeed(p, t, gpsSpeed) {
   lastFix = {lat: p.lat, lng: p.lng, t};
 }
 let pos = null, watchId = null;
-// 「止まっている」の判定：遅い（時速5キロ未満）うえに、止まり始めた場所から5m以内にいつづけていること。
-// 速さの数字が一瞬だけ小さくなっただけ（GPSのぶれ）では止まったことにしない
-// GPSの更新が止まって同じ位置が続いただけでも止まったことにしないよう、新しい位置が3回以上来ていることも条件にする
+function onFix(t, gs, hd) {
+  const same = !!lastFix && lastFix.lat === pos.lat && lastFix.lng === pos.lng;
+  updateSpeed(pos, t, gs); trackStill(gs, same); trackHeading(hd);
+}
+// 「止まっている」の判定：遅い（GPSの速さで時速3.6キロ未満、速さが出ないときは位置から計算して時速5キロ未満）うえに、
+// 止まり始めた場所から5m以内にいつづけていること。速さの数字が一瞬だけ小さくなっただけ（GPSのぶれ）では止まったことにしない。
+// 電波が悪いと、走っていても同じ位置が何回も来ることがある。速さが出ていない同じ位置の繰り返しは、止まった証拠に数えない
+// （これで走っている最中に「〇軒目」と数えてしまっていた）
 let stillSince = 0, stillAt = null, stillFixes = 0;
-function trackStill() {
-  const now = Date.now();
-  if (!pos || pos.acc > 30 || speed >= 1.5) { stillSince = 0; stillAt = null; stillFixes = 0; return; }
+function trackStill(gs, same) {
+  const now = Date.now(), ok = gs != null && gs >= 0;
+  if (!pos || pos.acc > 30 || (ok ? gs >= 1 : speed >= 1.5)) { stillSince = 0; stillAt = null; stillFixes = 0; return; }
+  if (!ok && same) return;
   if (!stillAt || dist(stillAt, pos) >= 5) { stillSince = now; stillAt = {lat: pos.lat, lng: pos.lng}; stillFixes = 0; }
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月21日-2';
+const VERSION = '12月21日-3';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -230,7 +236,7 @@ function startGPS() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(p => {
     pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
-    updateSpeed(pos, p.timestamp, p.coords.speed); trackStill(); trackHeading(p.coords.heading);
+    onFix(p.timestamp, p.coords.speed, p.coords.heading);
     recTick();
     $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m ・ 版 ${VERSION}`;
     if (running) step();
@@ -365,7 +371,7 @@ function step() {
   // 停車したら、近くのまだ配っていない家（今の家から5軒先まで）のうち一番近い1軒を「配った」にする。
   // 家どうしが近くても、止まるたびに1軒ずつ数える
   if (dStopAt) { const dd = dist(dStopAt, pos); if ((dd >= 10 && speed >= 1.5) || dd >= 25) dStopAt = null; }
-  if (stillFor(2000) && !dStopAt) {
+  if (stillFor(3000) && !dStopAt) {
     // GPSはずれるので、止まったら順番を優先する：次に配る家（休みは飛ばす）が「止まったら数える距離」
     // （初期40m）の中なら、その家を配ったことにして1軒進み「〇軒目」と言う。1回止まって数えるのは1軒だけ。
     // 遠くで止まった（信号など）ときは数えない。数え違いは「1軒戻る・進む」で直す
@@ -1058,6 +1064,8 @@ function onShake() {
     $('recMsg').textContent = `${n}軒目を登録しました（ふって登録）`;
     renderList();
   } else if (running && idx < H().length) {
+    // 走っている最中の段差の揺れで数えないように、止まっているときだけ（ふって配った合図）
+    if (!(stillSince > 0 && stillFixes >= 2)) return;
     const hs = H();
     visited[idx] = true; reached[idx] = true;
     dStopAt = {lat: pos.lat, lng: pos.lng};                    // 同じ停車で次の家まで数えない
@@ -1288,7 +1296,7 @@ $('alert').onclick = () => { $('alert').hidden = true; };
 
 renderDeliver();
 loadSharp(); loadRepoSharp();
-window.__test = {get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(); trackHeading(null); }, startRun, get idx() { return idx; }};
+window.__test = {get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(v, false); trackHeading(null); }, fix: (p, gs, t) => { pos = p; onFix(t, gs, null); }, startRun, get idx() { return idx; }};
 }
 </script>
 </body>
