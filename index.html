@@ -141,8 +141,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 <section id="vSet" hidden>
   <div class="card">
     <label>何メートル手前で知らせる<input id="sAnn" type="number" inputmode="numeric"></label>
-    <label>家に着いたとみなす距離（メートル）<input id="sArr" type="number" inputmode="numeric"></label>
-    <label>止まったら次の家として数える距離（メートル）<input id="sStop" type="number" inputmode="numeric"></label>
+    <label>止まった家を探す範囲（メートル）<input id="sNear" type="number" inputmode="numeric"></label>
     <label>読み上げの速さ（0.7〜1.5）<input id="sRate" type="number" step="0.1" inputmode="decimal"></label>
   </div>
   <div class="card">
@@ -164,8 +163,9 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 {
 const $ = id => document.getElementById(id);
 const KEY = 'haitatsu-v1';
-let S = {houses: [], ann: 70, arr: 20, stopR: 40, rate: 1.1, zoom: 1.6, view: '3d'};
+let S = {houses: [], ann: 70, near: 25, rate: 1.1, zoom: 1.6, view: '3d'};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+delete S.stopR; delete S.arr;   // 前の版の「止まったら数える距離」「着いたとみなす距離」は使わない
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
 // ---------- 読み上げ ----------
@@ -216,7 +216,7 @@ function trackStill(gs, same) {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月21日-3';
+const VERSION = '12月21日-4';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -294,7 +294,7 @@ function startRun(fresh) {
   // 「最初の家から始める」以外は、GPSで今いる場所に一番近い家から始める（続きの記録があってもそちらを優先）。
   // 15秒たっても正確な位置が来なければ、そのときの位置（誤差50mまで）で決める
   locating = fresh ? 0 : Date.now(); resumeP = p;
-  running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0;
+  running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0; nearIdx = -1; slowAt = 0; warnAt = 0;
   visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
   say(locating ? 'スタート。今の場所をさがしています' : 'スタート');
   keepAwake(); startGPS();
@@ -310,7 +310,7 @@ function stopRun() {
   renderDeliver();
 }
 function goTo(i, speak) {
-  idx = Math.max(0, Math.min(H().length, i)); lastCount = 0;
+  idx = Math.max(0, Math.min(H().length, i)); lastCount = 0; nearIdx = -1;
   if (idx < H().length) { visited[idx] = false; reached[idx] = false; announced[idx] = false; }
   if (idx >= H().length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
   if (speak) { announced[idx] = true; say('次、' + labelAt(idx)); }
@@ -319,7 +319,7 @@ function goTo(i, speak) {
 
 // スタートしてから最初に来た正確な位置（誤差30m以内）で、60m以内の一番近い家を「次に配る家」にする。
 // 開き直したときも、前の件数ではなく今いる場所から数える。その家より前は配ったことにする。
-// 今の家（続きの家・1軒目）が着いたとみなす距離の中なら、隣の家と取り違えないようにそのまま。
+// 今の家（続きの家・1軒目）が「止まった家を探す範囲」の中なら、隣の家と取り違えないようにそのまま。
 // 60m以内に家がなければ、続きの記録（なければ1軒目）から。ずれていたら「1軒戻る・進む」で直せる
 const LOCATE_R = 60;
 let locating = 0, resumeP = null;
@@ -333,7 +333,7 @@ function locateStart() {
   const hs = H();
   locating = 0;
   let k = -1, best = LOCATE_R;
-  if (idx < hs.length && dist(pos, hs[idx]) < S.arr) k = idx;
+  if (idx < hs.length && dist(pos, hs[idx]) < (+S.near || 25)) k = idx;
   else hs.forEach((h, j) => { const d = dist(pos, h); if (d < best) { best = d; k = j; } });
   if (k < 0) { resumeSay(); return true; }
   for (let m = 0; m < hs.length; m++) { visited[m] = m < k; reached[m] = m < k; announced[m] = false; }
@@ -368,23 +368,16 @@ function step() {
   const hs = H();
   if (idx >= hs.length) return;
 
-  // 停車したら、近くのまだ配っていない家（今の家から5軒先まで）のうち一番近い1軒を「配った」にする。
-  // 家どうしが近くても、止まるたびに1軒ずつ数える
+  // 止まったら（2.5秒）、まだ配っていない次の3軒のうち、止まった場所に一番近い家（「止まった家を探す範囲」初期25m以内）を配ったことにして
+  // 「〇軒目」と言う。GPSのぶれで隣の家を選ばないよう、次の家が範囲内なら、先の家は次の家より8m以上近いときだけ選ぶ。
+  // 1回止まって数えるのは1軒だけ。範囲内に家がなければ（信号など）数えない。数え違いは「1軒戻る・進む」で直す
   if (dStopAt) { const dd = dist(dStopAt, pos); if ((dd >= 10 && speed >= 1.5) || dd >= 25) dStopAt = null; }
-  if (stillFor(3000) && !dStopAt) {
-    // GPSはずれるので、止まったら順番を優先する：次に配る家（休みは飛ばす）が「止まったら数える距離」
-    // （初期40m）の中なら、その家を配ったことにして1軒進み「〇軒目」と言う。1回止まって数えるのは1軒だけ。
-    // 遠くで止まった（信号など）ときは数えない。数え違いは「1軒戻る・進む」で直す
-    let k = -1, best = Infinity, nx = idx;
-    while (nx < hs.length && (visited[nx] || hs[nx].off)) nx++;
-    if (nx < hs.length && dist(pos, hs[nx]) < (+S.stopR || 40)) {
-      k = nx;
-      for (let m = idx; m < nx; m++) visited[m] = true;   // 間の休みの家は飛ばす
-    }
-    else for (let j = idx; j < Math.min(hs.length, idx + 6); j++) {
-      const dj = dist(pos, hs[j]);
-      if (!visited[j] && !hs[j].off && dj < S.arr && dj < best) { best = dj; k = j; }
-    }
+  if (stillFor(2500) && !dStopAt) {
+    const R = +S.near || 25, cand = [];
+    for (let j = idx; j < hs.length && cand.length < 3; j++) if (!visited[j] && !hs[j].off) cand.push(j);
+    let k = -1, best = R;
+    for (const j of cand) { const dj = dist(pos, hs[j]); if (dj < best) { best = dj; k = j; } }
+    if (k > cand[0] && dist(pos, hs[cand[0]]) < Math.min(R, best + 8)) k = cand[0];
     if (k >= 0) {
       dStopAt = {lat: pos.lat, lng: pos.lng};
       // 同じ場所（5m以内）に続けて登録した家は、1回止まれば全部「配った」にする（1か所で何軒も配るとき）
@@ -393,58 +386,65 @@ function step() {
       while (z + 1 < hs.length && dist(hs[z + 1], hs[k]) < 5) z++;
       for (let m = a; m <= z; m++) { visited[m] = true; reached[m] = true; }
       buzz(80);
+      // 先の家で止まったら、間の家は飛ばしたかも。止まっているときに1回だけ言う
       const missed = [];
       for (let m = idx; m < a; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
-      if (missed.length) warnMissed(missed);
       for (let m = idx; m < a; m++) visited[m] = true;
+      if (missed.length) showMissed(missed);
       idx = nextIdx(z + 1); lastCount = z + 1;
-      announceNext(missed.length > 0, `${z + 1}軒目`);
+      announceNext(false, `${z + 1}軒目` + (missed.length ? `。${missed.join('、')}、飛ばしたかも` : ''));
       renderDeliver(); return;
     }
   }
 
-  const h = hs[idx], d = dist(pos, h);
-  // 今の家から離れていて、先の家（5軒先まで）を走り抜けていたら、飛ばしたかもしれない
-  if (d > S.arr) {
-    for (let j = idx + 1; j < Math.min(hs.length, idx + 6); j++) {
-      if (dist(pos, hs[j]) < S.arr / 2) {
-        const missed = [];
-        for (let m = idx; m < j; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
-        if (missed.length) warnMissed(missed);
-        for (let m = idx; m < j; m++) visited[m] = true;
-        idx = j; reached[j] = true; announced[j] = true;
-        renderDeliver(); return;
-      }
-    }
-  }
-
+  const h = hs[idx], d = dist(pos, h), zone = (+S.near || 25) + 10;
   if (!announced[idx] && d < S.ann) {
     announced[idx] = true; buzz(200);
     const sd = sideOf(h);
     say('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
   }
   // 休みの家は止まらなくていいので、近くまで来たら次の家へ
-  if (h.off && d < S.arr) {
+  if (h.off && d < zone) {
     visited[idx] = true; idx = nextIdx(idx + 1);
     if (announceNext(false)) renderDeliver();
     return;
   }
-  if (d < S.arr) reached[idx] = true;
-  // 家に近づいたのに止まらずに離れたら知らせて次へ
-  if (reached[idx] && d > Math.max(S.arr * 2, 35)) {
-    const warn = !visited[idx] && !h.off;
-    if (warn) warnMissed([h.name]);
-    visited[idx] = true;
-    idx = nextIdx(idx + 1);
-    if (!announceNext(warn)) return;
+  // 家の近く（範囲＋10m）を通ったときの一番遅い速さを覚えておく。ゆっくりだった時刻も覚えておく
+  if (d < zone) { reached[idx] = true; if (nearIdx !== idx) { nearIdx = idx; nearMin = speed; } else nearMin = Math.min(nearMin, speed); }
+  if (speed < 1.5) slowAt = Date.now();
+  // 今の家から50m以上離れ、その家の近くを通ったか、先の家の近く（範囲＋10m）まで来ていたら、次の家へ進める。
+  // ゆっくりになっていたら（止まりきらなかった配達）黙って進む。速いまま走り抜けた家だけ、まとめて1回「飛ばしたかも」と言う
+  const fast = [];
+  let moved = false;
+  while (idx < hs.length) {
+    const hh = hs[idx], dh = dist(pos, hh);
+    if (dh <= zone + 15) break;
+    // 近くを通っていなくても、先の家（5軒先まで）の方が今いる場所に近ければ、もう通り過ぎている
+    let jn = -1, bj = zone;
+    for (let j = idx + 1, c = 0; j < hs.length && c < 5; j++) if (!visited[j] && !hs[j].off) { c++; const dj = dist(pos, hs[j]); if (dj < bj) { bj = dj; jn = j; } }
+    if (!reached[idx] && jn < 0) break;
+    const slow = nearIdx === idx ? nearMin < 1.5 : Date.now() - slowAt < 15000;
+    if (!visited[idx] && !hh.off) { if (slow) lastCount = idx + 1; else fast.push(hh.name); }
+    visited[idx] = true; idx = nextIdx(idx + 1); moved = true;
   }
+  if (fast.length) warnMissed(fast);
+  if (moved && !announceNext(fast.length > 0)) return;
   renderDeliver();
 }
-function warnMissed(names) {
-  buzz([300, 150, 300, 150, 300]);
-  say('止まって。' + names.join('、') + '、飛ばしたかも');
+let nearIdx = -1, nearMin = Infinity, slowAt = 0;
+function showMissed(names) {
   $('alert').textContent = '飛ばしたかも：' + names.join('、') + '（タップで消す）';
   $('alert').hidden = false;
+}
+// 「飛ばしたかも」を声で言うのは30秒に1回まで。続けて出たときは画面に足して、短く震えるだけ（何度も言われてうるさかった）
+let warnAt = 0, warnNames = [];
+function warnMissed(names) {
+  const now = Date.now();
+  if (now - warnAt < 30000) { warnNames = warnNames.concat(names); buzz(150); showMissed(warnNames); return; }
+  warnAt = now; warnNames = names.slice();
+  buzz([300, 150, 300, 150, 300]);
+  say('止まって。' + names.join('、') + '、飛ばしたかも');
+  showMissed(names);
 }
 
 function renderDeliver() {
@@ -1231,7 +1231,7 @@ function bindNum(id, key) {
   $(id).value = S[key];
   $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { S[key] = v; save(); } $(id).value = S[key]; };
 }
-bindNum('sAnn', 'ann'); bindNum('sArr', 'arr'); bindNum('sStop', 'stopR'); bindNum('sRate', 'rate');
+bindNum('sAnn', 'ann'); bindNum('sNear', 'near'); bindNum('sRate', 'rate');
 // iPhoneでは共有メニューが出るので、AirDropでそのままMacへ送れる
 $('expBtn').onclick = async () => {
   const name = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json';
@@ -1249,7 +1249,7 @@ $('impFile').onchange = async e => {
     const d = JSON.parse(await e.target.files[0].text());
     e.target.value = '';
     if (d.kind === 'haitatsu-photos') { await importSharp(d); return; }
-    if (Array.isArray(d.houses)) { S = Object.assign(S, d); save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sArr','arr'); bindNum('sStop','stopR'); bindNum('sRate','rate'); }
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); delete S.stopR; delete S.arr; save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sNear','near'); bindNum('sRate','rate'); }
   } catch (err) {}
 };
 $('sharpClr').onclick = async () => {
