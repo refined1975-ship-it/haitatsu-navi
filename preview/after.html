@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1512">
+<title>配達ナビ</title>
+<style>
+:root{--bg:#0f1512;--panel:#18211c;--ink:#eef3ef;--mute:#93a39a;--go:#3ccf7a;--warn:#ffb020;--bad:#ff5a4f;--off:#5d6b63}
+*{box-sizing:border-box;min-width:0;touch-action:manipulation}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"Hiragino Sans",sans-serif;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));-webkit-user-select:none;user-select:none}
+header{display:flex;gap:8px;height:52px;padding:6px 0}
+header button{flex:1;min-height:0;padding:4px 8px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid #2a352f;border-radius:12px;min-height:48px;padding:8px 12px}
+button.on{background:var(--go);color:#062312;border-color:var(--go);font-weight:700}
+button.big{width:100%;min-height:96px;font-size:24px;font-weight:700}
+button.go{background:var(--go);color:#062312;border:0}
+button.stop{background:var(--bad);color:#fff;border:0}
+.row{display:flex;gap:8px;margin:8px 0}
+.row>*{flex:1}
+.card{background:var(--panel);border-radius:16px;padding:16px;margin:12px 0}
+.mute{color:var(--mute);font-size:14px}
+#nameRow{display:flex;align-items:baseline;gap:8px}
+#nextName{font-size:34px;font-weight:800;line-height:1.15;margin:0;word-break:break-all}
+#nextName.off{color:var(--warn)}
+#dist{font-size:24px;font-weight:700;line-height:1.25}
+#distRow{display:flex;align-items:baseline;gap:6px}
+#gps{font-size:12px;line-height:1.3;margin-left:auto;text-align:right}
+#nextLabel{line-height:1.3;flex:none}
+/* 配達画面：写真が残りの高さに合わせて縮み、下のボタン（スタート・戻る/進む・読み上げ）が1画面に収まる。
+   100dvh は Safari のツールバーを除いた今見えている高さ。52px は上のタブの高さ */
+#fit{display:flex;flex-direction:column;min-height:calc(100vh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#fit>*{flex:none}
+#fit>.card{flex:1 1 auto;display:flex;flex-direction:column;margin:2px calc(-1 * max(16px,env(safe-area-inset-right))) 8px calc(-1 * max(16px,env(safe-area-inset-left)));padding:6px 16px 0;border-radius:0;overflow:hidden}
+#startBtn{min-height:64px}
+#navRow{margin:8px 0 0}
+#navRow button{font-size:15px;padding:8px 4px}
+#alert{background:var(--bad);color:#fff;border-radius:16px;padding:16px;font-size:22px;font-weight:700}
+ol{padding:0;margin:0;list-style:none}
+li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #26302a}
+li .n{width:2.2em;color:var(--mute);text-align:right;flex:none}
+li .nm{flex:1;font-size:18px;overflow-wrap:anywhere}
+li.off .nm{color:var(--warn)}
+li.off .nm::after{content:"（休み）";font-size:14px}
+li button{min-height:44px;padding:6px 10px;font-size:14px;flex:none}
+li.cur{background:#1f2c24}
+input[type=number],input[type=text]{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:10px;border:1px solid #2a352f;background:#0b0f0d;color:var(--ink)}
+label{display:block;margin:10px 0}
+[hidden]{display:none!important}
+#map{height:55vh;min-height:280px;border-radius:12px;background:#0b0f0d}
+.pin{background:var(--go);color:#062312;border:2px solid #fff;border-radius:14px;display:grid;place-items:center;font:800 13px/1 -apple-system,sans-serif}
+.pinmenu{display:grid;gap:6px;min-width:190px}.pinmenu .pmt{font-weight:700;color:#111}.pinmenu input{font-size:15px;padding:6px}.pinmenu .row{display:flex;gap:6px}.pinmenu button{flex:1;padding:8px 4px}
+.pin.off{background:var(--warn)}
+button.rec{background:var(--bad);color:#fff;border:0}
+#photo{position:relative;flex:1 1 0;min-height:150px;margin:6px -16px 0;border-radius:0;overflow:hidden;background:#1b231e}
+#pv{position:absolute;left:0;top:0;width:0;height:0;transition:transform .6s linear}
+#pv img{position:absolute;width:257px;height:257px;max-width:none;pointer-events:none;filter:contrast(1.15) saturate(1.15)}
+#zoomBox{position:absolute;right:6px;bottom:18px;display:flex;flex-direction:column;gap:6px;z-index:6}
+#gl{position:absolute;left:0;top:0;width:100%;height:100%}
+#lbl{position:absolute;inset:0;pointer-events:none;z-index:3}
+.hp3{position:absolute;width:0;height:0}
+.hp3 i{position:absolute;left:-1px;top:0;width:2px;background:rgba(255,255,255,.85)}
+.hp3 b{position:absolute;transform:translate(-50%,-50%);min-width:30px;height:30px;padding:0 5px;border-radius:15px;background:rgba(0,0,0,.65);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 17px/1 -apple-system,sans-serif}
+.hp3.cur{z-index:2}.hp3.cur i{width:3px;left:-1.5px;background:var(--go)}.hp3.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+.hp3.off b{background:var(--warn);color:#000}.hp3.done b{opacity:.45}
+#me3{position:absolute;width:0;height:0;z-index:4}
+#me3::before{content:"";position:absolute;left:-13px;top:-22px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
+#zoomBox #v3{font-size:15px}
+#zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
+#pv .hp{position:absolute;left:0;top:0;width:0;height:0}
+#pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:30px;height:30px;padding:0 5px;border-radius:15px;background:rgba(0,0,0,.65);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 17px/1 -apple-system,sans-serif}
+#pv .hp.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
+#pv .hp.cur{z-index:3}
+#pv .hp .up{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+#pv .hp .up s{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:3px solid var(--go);box-shadow:0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 2px rgba(0,0,0,.55)}
+#pv .hp .up i{position:absolute;left:-1.5px;top:-56px;width:3px;height:41px;background:var(--go);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+#pv .hp .up b{top:-76px}
+#pv .hp.off .up s{border-color:var(--warn)}#pv .hp.off .up i{background:var(--warn)}
+#pv .hp.off b{background:var(--warn);color:#000}
+#pv .hp.done b{opacity:.45}
+/* GPSでいちばん近い家：青い太い縁（今いる場所の家）。次の家（緑）と同じなら合っている */
+#pv .hp.gps b,.hp3.gps b{border:4px solid #2f8cff;opacity:1;box-shadow:0 0 0 3px rgba(47,140,255,.45),0 2px 8px rgba(0,0,0,.6)}
+#pv .hp.gps,.hp3.gps{z-index:2}
+#acc{position:absolute;border-radius:50%;border:2px solid rgba(47,140,255,.9);background:rgba(47,140,255,.15);transform:translate(-50%,-50%);pointer-events:none;z-index:3}
+#gpsAt{position:absolute;left:6px;bottom:18px;z-index:6;padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.65);border:3px solid #2f8cff;color:#fff;font:800 22px/1.2 -apple-system,sans-serif;text-shadow:0 0 4px #000;pointer-events:none;white-space:nowrap}
+#gpsAt small{display:block;font-size:13px;font-weight:700;opacity:.9}
+#gpsAt.ng{border-color:var(--warn);background:rgba(80,50,0,.8)}
+#me{position:absolute;left:50%;width:0;height:0;z-index:4}
+#me::before{content:"";position:absolute;left:-13px;top:-22px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
+#photo .side:empty{display:none}
+#photo .side{position:absolute;left:50%;transform:translateX(-50%);top:8px;padding:2px 14px;border-radius:12px;background:rgba(0,0,0,.55);white-space:nowrap;text-align:center;font:800 26px/1.2 -apple-system,sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 8px #000;z-index:5;pointer-events:none}
+#photo .attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#fff;opacity:.7;text-shadow:0 0 2px #000;z-index:5}
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+</head>
+<body>
+<header>
+  <button id="tabDeliver" class="on">配達</button>
+  <button id="tabList">家リスト</button>
+  <button id="tabSet">設定</button>
+  <span id="ver" style="margin-left:auto;align-self:center;font-size:12px;opacity:.6"></span>
+</header>
+
+<!-- 配達 -->
+<section id="vDeliver">
+  <div id="fit">
+  <div id="alert" hidden></div>
+  <div class="card">
+    <div id="nameRow"><span class="mute" id="nextLabel">次の家</span><div id="nextName">—</div></div>
+    <div id="distRow"><span id="dist">—</span> <span class="mute" id="prog"></span><span class="mute" id="gps">GPS待ち</span></div>
+    <div id="photo" hidden><div id="pv"></div><canvas id="gl" hidden></canvas><div id="lbl"></div><div id="me3" hidden></div><div id="acc" hidden></div><div id="me" hidden></div><div id="gpsAt" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="v3">3D</button><button id="zIn">＋</button><button id="zOut">－</button></div></div>
+  </div>
+  <button id="startBtn" class="big go">配達スタート</button>
+  <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
+  <div class="row" id="navRow">
+    <button id="backBtn">◀ 1軒戻る</button>
+    <button id="sayBtn">読み上げ</button>
+    <button id="fwdBtn">1軒進む ▶</button>
+  </div>
+  </div>
+  <div class="card">
+    <button id="addHereBtn" style="width:100%">新しい家：ここに1軒追加</button>
+    <p class="mute" id="addMsg">新しく配る家の前で、バイクを止めてから押してください。今の順番の中に入ります。やめた家は「家リスト」で削除してください。</p>
+  </div>
+  <p class="mute">画面は点けたままポケットへ。iPhoneの「自動ロック」を「なし」にしておくと確実です。</p>
+</section>
+
+<!-- 家リスト / 登録 -->
+<section id="vList" hidden>
+  <div class="card">
+    <button id="recBtn" class="big go">自動登録をはじめる</button>
+    <p class="mute" id="recMsg">押したら画面を点けたままポケットへ。いつも通り配るだけで、バイクが2秒止まった場所を順番に「1軒目、2軒目…」と登録します。画面には触らなくて大丈夫です。配り終わったら同じボタンで止めてください。</p>
+  </div>
+  <div class="card">
+    <p class="mute" style="margin-top:0">家に帰ってから：地図の番号を押して、信号などで止まっただけの点は削除。番号を長押しして引っぱると場所を動かせます。何もないところを押すと家を足せます（道順に合う位置に入ります）。</p>
+    <div id="map"></div>
+  </div>
+  <button id="regBtn" style="width:100%">止まっている今の場所を1軒登録（手動）</button>
+  <p class="mute" id="regMsg"></p>
+  <p class="mute" id="countMsg"></p>
+  <ol id="list"></ol>
+</section>
+
+<!-- 設定 -->
+<section id="vSet" hidden>
+  <div class="card">
+    <label>何メートル手前で知らせる<input id="sAnn" type="number" inputmode="numeric"></label>
+    <label>止まった家を探す範囲（メートル）<input id="sNear" type="number" inputmode="numeric"></label>
+    <label>読み上げの速さ（0.7〜1.5）<input id="sRate" type="number" step="0.1" inputmode="decimal"></label>
+  </div>
+  <div class="card">
+    <p class="mute">データはこのiPhoneのこのブラウザだけに保存されます。消えたときのために書き出しておけます。</p>
+    <p class="mute" id="sharpInfo">くっきり写真：なし</p>
+    <div class="row"><button id="expBtn">書き出す</button><button id="impBtn">読み込む</button></div>
+    <input id="impFile" type="file" accept=".json,application/json" hidden>
+    <div class="row"><button id="sharpClr" hidden>くっきり写真を消す</button></div>
+    <div class="row"><button id="clrBtn" class="stop">全部消す</button></div>
+  </div>
+</section>
+
+<script>
+// 試験用：家6軒とGPSの位置を作り、配達スタートを押す（本物のGPSは使わない）
+(function () {
+  const base = {lat: 36.4005, lng: 139.0601};
+  const off = (dn, de) => ({lat: base.lat + dn / 111000, lng: base.lng + de / (111000 * Math.cos(base.lat * Math.PI / 180))});
+  const houses = [0, 25, 50, 75, 100, 125].map((e, i) => Object.assign({name: '家' + (i + 1)}, off((i % 2) * 8, e)));
+  localStorage.setItem('haitatsu-v1', JSON.stringify({houses, view: 'top', zoom: 1.6}));
+  localStorage.removeItem('haitatsu-prog');
+  const P = off(4, 3);
+  const geo = {watchPosition(ok) { const f = () => ok({coords: {latitude: P.lat, longitude: P.lng, accuracy: 8, speed: 0, heading: null}, timestamp: Date.now()}); setTimeout(f, 300); setInterval(f, 1000); return 1; },
+    getCurrentPosition(ok) { ok({coords: {latitude: P.lat, longitude: P.lng, accuracy: 8, speed: 0, heading: null}, timestamp: Date.now()}); }, clearWatch() {}};
+  try { Object.defineProperty(navigator, 'geolocation', {value: geo, configurable: true}); } catch (e) {}
+  addEventListener('load', () => setTimeout(() => document.getElementById('freshBtn').hidden ? document.getElementById('startBtn').click() : document.getElementById('freshBtn').click(), 800));
+})();
+</script>
+<script>
+// ボタンを続けて押したときや、二本指で、画面が拡大しないようにする（iPhoneのSafari）
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault(), {passive: false});
+let lastTouch = 0;
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch < 350 && !e.target.closest('input,select,textarea,#map')) { e.preventDefault(); e.target.click && e.target.closest('button') && e.target.closest('button').click(); } lastTouch = n; }, {passive: false});
+{
+const $ = id => document.getElementById(id);
+const KEY = 'haitatsu-v1';
+let S = {houses: [], ann: 70, near: 25, rate: 1.1, zoom: 1.6, view: '3d'};
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+delete S.stopR; delete S.arr;   // 前の版の「止まったら数える距離」「着いたとみなす距離」は使わない
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+// ---------- 読み上げ ----------
+let jaVoice = null;
+const pickVoice = () => { jaVoice = speechSynthesis.getVoices().find(v => v.lang.startsWith('ja')) || null; };
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+let said = [];   // テスト用：読み上げた言葉の控え
+function say(text) {
+  said.push(text); if (said.length > 30) said.shift();
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP'; if (jaVoice) u.voice = jaVoice;
+  u.rate = Math.min(1.5, Math.max(0.7, +S.rate || 1));
+  speechSynthesis.speak(u);
+}
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+
+// ---------- 距離 ----------
+function dist(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+// ---------- GPS ----------
+function updateSpeed(p, t, gpsSpeed) {
+  if (gpsSpeed != null && gpsSpeed >= 0) speed = gpsSpeed;
+  else if (lastFix && t > lastFix.t) speed = dist(lastFix, p) / ((t - lastFix.t) / 1000);
+  lastFix = {lat: p.lat, lng: p.lng, t};
+}
+let pos = null, watchId = null;
+function onFix(t, gs, hd) {
+  const same = !!lastFix && lastFix.lat === pos.lat && lastFix.lng === pos.lng;
+  updateSpeed(pos, t, gs); trackStill(gs, same); trackHeading(hd);
+}
+// 「止まっている」の判定：遅い（GPSの速さで時速3.6キロ未満、速さが出ないときは位置から計算して時速5キロ未満）うえに、
+// 止まり始めた場所から5m以内にいつづけていること。速さの数字が一瞬だけ小さくなっただけ（GPSのぶれ）では止まったことにしない。
+// 電波が悪いと、走っていても同じ位置が何回も来ることがある。速さが出ていない同じ位置の繰り返しは、止まった証拠に数えない
+// （これで走っている最中に「〇軒目」と数えてしまっていた）
+let stillSince = 0, stillAt = null, stillFixes = 0;
+function trackStill(gs, same) {
+  const now = Date.now(), ok = gs != null && gs >= 0;
+  if (!pos || pos.acc > 30 || (ok ? gs >= 1 : speed >= 1.5)) { stillSince = 0; stillAt = null; stillFixes = 0; return; }
+  if (!ok && same) return;
+  if (!stillAt || dist(stillAt, pos) >= 5) { stillSince = now; stillAt = {lat: pos.lat, lng: pos.lng}; stillFixes = 0; }
+  stillFixes++;
+}
+const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
+const VERSION = '12月21日-5';
+// 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
+// 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
+$('ver').textContent = '版 ' + VERSION;
+async function checkUpdate() { return;
+  try {
+    const t = await (await fetch(location.pathname + '?v=' + Date.now(), {cache: 'no-store'})).text();
+    const m = t.match(/const VERSION = '([^']+)'/);
+    if (!m || m[1] === VERSION) return;
+    const want = '?v=' + encodeURIComponent(m[1]);
+    if (!running && !rec && location.search !== want) { location.replace(location.pathname + want); return; }
+    $('ver').textContent = '新しい版あり（終わったら開き直す）';
+  } catch (e) {}
+}
+setTimeout(checkUpdate, 1500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+function startGPS() {
+  if (watchId !== null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    pos = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
+    onFix(p.timestamp, p.coords.speed, p.coords.heading);
+    recTick();
+    $('gps').textContent = `GPS 誤差 約${Math.round(pos.acc)}m ・ 版 ${VERSION}`;
+    if (running) step();
+    else renderDeliver();
+  }, err => {
+    $('gps').textContent = err.code === 1 ? '位置情報が許可されていません（設定 → Safari → 位置情報）' : 'GPSが取れません';
+  }, {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+}
+
+// ---------- 画面を点けたまま ----------
+let lock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
+
+// ---------- 配達ロジック ----------
+let running = false, idx = 0, visited = [], reached = [], announced = [], lastCount = 0;   // lastCount: 最後に数えた家の番号（1から）
+let speed = 0, lastFix = null;   // m/s
+const H = () => S.houses;
+const cnt = h => Math.max(1, +h.n || 1);   // その家に配る枚数
+const label = h => h.off ? `${h.name}、休み` : (cnt(h) > 1 ? `${h.name}、${cnt(h)}枚` : h.name);
+// 同じ場所（5m以内）に続けて登録した家はまとめて言う：「次、〇〇、3軒で4枚」
+function labelAt(i) {
+  const hs = H(), h = hs[i];
+  let z = i; while (z + 1 < hs.length && dist(hs[z + 1], h) < 5) z++;
+  if (z === i) return label(h);
+  const g = hs.slice(i, z + 1).filter(x => !x.off);
+  if (!g.length) return `${h.name}、休み`;
+  const sheets = g.reduce((t, x) => t + cnt(x), 0);
+  return `${h.name}、${g.length}軒で${sheets}枚`;
+}
+
+// 途中まで配った所を覚えておく。別の画面に行ったり、開き直したりしても続きから始められる
+const PKEY = 'haitatsu-prog';
+const PROG_MS = 4 * 3600 * 1000;   // 4時間たったら、次の日の配達とみなして最初から
+function loadProg() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PKEY) || 'null');
+    if (p && Date.now() - p.t < PROG_MS && p.n === H().length && p.idx > 0 && p.idx < p.n) return p;
+  } catch (e) {}
+  return null;
+}
+function saveProg() {
+  try {
+    if (idx >= H().length) localStorage.removeItem(PKEY);
+    else localStorage.setItem(PKEY, JSON.stringify({idx, visited, n: H().length, t: Date.now()}));
+  } catch (e) {}
+}
+function clearProg() { try { localStorage.removeItem(PKEY); } catch (e) {} }
+function startRun(fresh) {
+  if (!H().length) { switchTab('list'); return; }
+  if (rec) toggleRec();
+  const p = fresh ? null : loadProg();
+  // 「最初の家から始める」以外は、GPSで今いる場所に一番近い家から始める（続きの記録があってもそちらを優先）。
+  // 15秒たっても正確な位置が来なければ、そのときの位置（誤差50mまで）で決める
+  locating = fresh ? 0 : Date.now(); resumeP = p;
+  running = true; idx = p ? p.idx : 0; dStopAt = null; lastCount = 0; nearIdx = -1; slowAt = 0; warnAt = 0;
+  visited = p ? p.visited.slice() : H().map(() => false); reached = visited.slice(); announced = H().map(() => false);
+  say(locating ? 'スタート。今の場所をさがしています' : 'スタート');
+  keepAwake(); startGPS();
+  $('startBtn').textContent = '配達おわり'; $('startBtn').className = 'big stop';
+  $('alert').hidden = true;
+  step();
+}
+function stopRun() {
+  running = false;
+  if (idx >= H().length) clearProg();
+  try { lock && lock.release(); } catch (e) {}
+  $('startBtn').textContent = '配達スタート'; $('startBtn').className = 'big go';
+  renderDeliver();
+}
+function goTo(i, speak) {
+  idx = Math.max(0, Math.min(H().length, i)); lastCount = 0; nearIdx = -1;
+  if (idx < H().length) { visited[idx] = false; reached[idx] = false; announced[idx] = false; }
+  if (idx >= H().length) { say('全部おわり。おつかれさまでした'); stopRun(); return; }
+  if (speak) { announced[idx] = true; say('次、' + labelAt(idx)); }
+  renderDeliver();
+}
+
+// スタートしてから最初に来た正確な位置（誤差30m以内）で、60m以内の一番近い家を「次に配る家」にする。
+// 開き直したときも、前の件数ではなく今いる場所から数える。その家より前は配ったことにする。
+// 今の家（続きの家・1軒目）が「止まった家を探す範囲」の中なら、隣の家と取り違えないようにそのまま。
+// 60m以内に家がなければ、続きの記録（なければ1軒目）から。ずれていたら「1軒戻る・進む」で直せる
+const LOCATE_R = 60;
+let locating = 0, resumeP = null;
+function resumeSay() {
+  if (idx >= H().length) return;
+  announced[idx] = true;
+  say(resumeP ? `つづきから。${idx + 1}軒目、次、${labelAt(idx)}` : `${idx + 1}軒目、${labelAt(idx)}、から`);
+  renderDeliver();
+}
+function locateStart() {
+  const hs = H();
+  locating = 0;
+  let k = -1, best = LOCATE_R;
+  if (idx < hs.length && dist(pos, hs[idx]) < (+S.near || 25)) k = idx;
+  else hs.forEach((h, j) => { const d = dist(pos, h); if (d < best) { best = d; k = j; } });
+  if (k < 0) { resumeSay(); return true; }
+  for (let m = 0; m < hs.length; m++) { visited[m] = m < k; reached[m] = m < k; announced[m] = false; }
+  idx = k; announced[k] = true;
+  say(`今の場所、${k + 1}軒目、${labelAt(k)}、から。ちがったら、戻るか進むで直してください`);
+  renderDeliver();
+  return true;
+}
+
+// 停車の区切り：止まった場所から10m以上、走って離れたら次の停車。
+// 止まったままGPSだけが数m跳んでも、同じ停車で2軒数えないように、速さも見る（25m跳んだら区切る）
+let dStopAt = null;
+function nextIdx(from) { let i = from; while (i < H().length && visited[i]) i++; return i; }
+// head：数えた家の番号「3軒目」など。次の家の読み上げの前に付けて1回で言う（say は前の読み上げを止めるため）
+function announceNext(afterWarn, head) {
+  const hs = H(), pre = head ? head + '。' : '';
+  if (idx >= hs.length) { say(pre + '全部おわり。おつかれさまでした'); stopRun(); return false; }
+  if (!announced[idx] && dist(pos, hs[idx]) < S.ann) {
+    announced[idx] = true;
+    const sd = sideOf(hs[idx]), msg = '次、' + labelAt(idx) + (sd ? '、' + sd : '');
+    if (afterWarn) setTimeout(() => say(msg), 3500); else say(pre + msg);
+  } else if (head && !afterWarn) say(head);
+  return true;
+}
+function step() {
+  if (!running || !pos) { renderDeliver(); return; }
+  if (pos.acc > 50) { renderDeliver(); return; }   // 誤差が大きすぎる時は判断しない
+  if (locating) {
+    if (Date.now() - locating > 15000) { locateStart(); return; }   // 15秒たったら、誤差が少し大きくても今の位置で決める
+    else { if (pos.acc <= 30) locateStart(); else renderDeliver(); return; }   // 場所が決まるまでは数えない
+  }
+  const hs = H();
+  if (idx >= hs.length) return;
+
+  // 止まったら（2.5秒）、まだ配っていない次の3軒のうち、止まった場所に一番近い家（「止まった家を探す範囲」初期25m以内）を配ったことにして
+  // 「〇軒目」と言う。GPSのぶれで隣の家を選ばないよう、次の家が範囲内なら、先の家は次の家より8m以上近いときだけ選ぶ。
+  // 1回止まって数えるのは1軒だけ。範囲内に家がなければ（信号など）数えない。数え違いは「1軒戻る・進む」で直す
+  if (dStopAt) { const dd = dist(dStopAt, pos); if ((dd >= 10 && speed >= 1.5) || dd >= 25) dStopAt = null; }
+  if (stillFor(2500) && !dStopAt) {
+    const R = +S.near || 25, cand = [];
+    for (let j = idx; j < hs.length && cand.length < 3; j++) if (!visited[j] && !hs[j].off) cand.push(j);
+    let k = -1, best = R;
+    for (const j of cand) { const dj = dist(pos, hs[j]); if (dj < best) { best = dj; k = j; } }
+    if (k > cand[0] && dist(pos, hs[cand[0]]) < Math.min(R, best + 8)) k = cand[0];
+    if (k >= 0) {
+      dStopAt = {lat: pos.lat, lng: pos.lng};
+      // 同じ場所（5m以内）に続けて登録した家は、1回止まれば全部「配った」にする（1か所で何軒も配るとき）
+      let a = k, z = k;
+      while (a - 1 >= idx && dist(hs[a - 1], hs[k]) < 5) a--;
+      while (z + 1 < hs.length && dist(hs[z + 1], hs[k]) < 5) z++;
+      for (let m = a; m <= z; m++) { visited[m] = true; reached[m] = true; }
+      buzz(80);
+      // 先の家で止まったら、間の家は飛ばしたかも。止まっているときに1回だけ言う
+      const missed = [];
+      for (let m = idx; m < a; m++) if (!visited[m] && !hs[m].off) missed.push(hs[m].name);
+      for (let m = idx; m < a; m++) visited[m] = true;
+      if (missed.length) showMissed(missed);
+      idx = nextIdx(z + 1); lastCount = z + 1;
+      announceNext(false, `${z + 1}軒目` + (missed.length ? `。${missed.join('、')}、飛ばしたかも` : ''));
+      renderDeliver(); return;
+    }
+  }
+
+  const h = hs[idx], d = dist(pos, h), zone = (+S.near || 25) + 10;
+  if (!announced[idx] && d < S.ann) {
+    announced[idx] = true; buzz(200);
+    const sd = sideOf(h);
+    say('次、' + labelAt(idx) + (sd ? '、' + sd : ''));
+  }
+  // 休みの家は止まらなくていいので、近くまで来たら次の家へ
+  if (h.off && d < zone) {
+    visited[idx] = true; idx = nextIdx(idx + 1);
+    if (announceNext(false)) renderDeliver();
+    return;
+  }
+  // 家の近く（範囲＋10m）を通ったときの一番遅い速さを覚えておく。ゆっくりだった時刻も覚えておく
+  if (d < zone) { reached[idx] = true; if (nearIdx !== idx) { nearIdx = idx; nearMin = speed; } else nearMin = Math.min(nearMin, speed); }
+  if (speed < 1.5) slowAt = Date.now();
+  // 今の家から50m以上離れ、その家の近くを通ったか、先の家の近く（範囲＋10m）まで来ていたら、次の家へ進める。
+  // ゆっくりになっていたら（止まりきらなかった配達）黙って進む。速いまま走り抜けた家だけ、まとめて1回「飛ばしたかも」と言う
+  const fast = [];
+  let moved = false;
+  while (idx < hs.length) {
+    const hh = hs[idx], dh = dist(pos, hh);
+    if (dh <= zone + 15) break;
+    // 近くを通っていなくても、先の家（5軒先まで）の方が今いる場所に近ければ、もう通り過ぎている
+    let jn = -1, bj = zone;
+    for (let j = idx + 1, c = 0; j < hs.length && c < 5; j++) if (!visited[j] && !hs[j].off) { c++; const dj = dist(pos, hs[j]); if (dj < bj) { bj = dj; jn = j; } }
+    if (!reached[idx] && jn < 0) break;
+    const slow = nearIdx === idx ? nearMin < 1.5 : Date.now() - slowAt < 15000;
+    if (!visited[idx] && !hh.off) { if (slow) lastCount = idx + 1; else fast.push(hh.name); }
+    visited[idx] = true; idx = nextIdx(idx + 1); moved = true;
+  }
+  if (fast.length) warnMissed(fast);
+  if (moved && !announceNext(fast.length > 0)) return;
+  renderDeliver();
+}
+let nearIdx = -1, nearMin = Infinity, slowAt = 0;
+function showMissed(names) {
+  $('alert').textContent = '飛ばしたかも：' + names.join('、') + '（タップで消す）';
+  $('alert').hidden = false;
+}
+// 「飛ばしたかも」を声で言うのは30秒に1回まで。続けて出たときは画面に足して、短く震えるだけ（何度も言われてうるさかった）
+let warnAt = 0, warnNames = [];
+function warnMissed(names) {
+  const now = Date.now();
+  if (now - warnAt < 30000) { warnNames = warnNames.concat(names); buzz(150); showMissed(warnNames); return; }
+  warnAt = now; warnNames = names.slice();
+  buzz([300, 150, 300, 150, 300]);
+  say('止まって。' + names.join('、') + '、飛ばしたかも');
+  showMissed(names);
+}
+
+function renderDeliver() {
+  const hs = H();
+  if (!hs.length) {
+    $('nextLabel').textContent = 'まだ家が登録されていません';
+    $('nextName').textContent = '家リストで登録';
+    $('nextName').className = ''; $('dist').textContent = ''; $('prog').textContent = '';
+    $('photo').hidden = true;
+    return;
+  }
+  const p = running ? null : loadProg();
+  if (!running) idx = p ? p.idx : 0;
+  $('freshRow').hidden = running || !p;
+  const h = hs[Math.min(idx, hs.length - 1)];
+  $('nextLabel').textContent = running ? '次の家' : (p ? 'つづきの家' : '最初の家');
+  $('nextName').textContent = h.name + (h.off ? '（休み）' : (cnt(h) > 1 ? `（${cnt(h)}枚）` : ''));
+  $('nextName').className = h.off ? 'off' : '';
+  $('dist').textContent = pos ? Math.round(dist(pos, h)) + 'm' : '—';
+  $('prog').textContent = (running && lastCount ? `✓${lastCount}軒目 → ` : '') + `${Math.min(idx + 1, hs.length)} / ${hs.length}軒目`;
+  renderPhoto(Math.min(idx, hs.length - 1));
+  if (running) saveProg();
+}
+
+// ---------- 次の家の航空写真（カーナビ風） ----------
+// 国土地理院の航空写真を、進んでいる向きが上になるように回して出す。自分の位置は下の方の青い矢印。
+// 次の家は緑の大きな番号、まわりの家は小さな番号。拡大はしない（ぼやけるので）。
+// 向きはGPSで動いた方向。止まっているときや配達前は、前の家から次の家へ向かう方向を使う
+let heading = null, headFrom = null, gpsNear = -1;
+function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+function trackHeading(gpsHeading) {
+  if (!pos || pos.acc > 25) return;
+  if (gpsHeading != null && !isNaN(gpsHeading) && gpsHeading >= 0 && speed > 2) { heading = gpsHeading; headFrom = {lat: pos.lat, lng: pos.lng}; return; }
+  if (!headFrom) { headFrom = {lat: pos.lat, lng: pos.lng}; return; }
+  if (dist(headFrom, pos) >= 8) { heading = bearing(headFrom, pos); headFrom = {lat: pos.lat, lng: pos.lng}; }
+}
+function routeHeading(i) {
+  const hs = H();
+  for (let a = i - 1; a >= 0; a--) if (dist(hs[a], hs[i]) >= 5) return bearing(hs[a], hs[i]);
+  for (let b = i + 1; b < hs.length; b++) if (dist(hs[i], hs[b]) >= 5) return bearing(hs[i], hs[b]);
+  return 0;
+}
+const Z = 18, TS = 256, tiles = {};
+// ---------- くっきり写真（Macの道具で作って読み込んだもの。このiPhoneの中だけに置く） ----------
+const sharp = new Map();   // 'x/y' -> 画像のURL
+// GitHubに置いたくっきり写真（sharp/18/x/y.jpg）。一覧を取ってきて、あるマスだけそちらを使う
+const repoSharp = new Set();
+async function loadRepoSharp() {
+  try {
+    const d = await (await fetch('sharp/index.json?v=' + Date.now(), {cache: 'no-store'})).json();
+    (d.tiles || []).forEach(k => repoSharp.add(k));
+  } catch (e) {}
+  showSharp(); renderDeliver();
+}
+function idb() {
+  return new Promise((ok, ng) => {
+    const r = indexedDB.open('haitatsu-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('tiles');
+    r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error);
+  });
+}
+async function loadSharp() {
+  try {
+    const db = await idb(), st = db.transaction('tiles').objectStore('tiles');
+    await new Promise(ok => {
+      const c = st.openCursor();
+      c.onsuccess = () => { const cur = c.result; if (!cur) return ok(); sharp.set(cur.key, URL.createObjectURL(cur.value)); cur.continue(); };
+      c.onerror = ok;
+    });
+  } catch (e) {}
+  showSharp(); renderDeliver();
+}
+function showSharp() {
+  $('sharpInfo').textContent = (repoSharp.size ? `くっきり写真：${repoSharp.size}マス（自動）` : 'くっきり写真：自動のものはなし') + (sharp.size ? `・読み込んだもの ${sharp.size}マス` : '');
+  $('sharpClr').hidden = !sharp.size;
+}
+async function importSharp(d) {
+  const db = await idb(), list = Object.entries(d.tiles || {});
+  const blobs = await Promise.all(list.map(async ([k, u]) => [k, await (await fetch(u)).blob()]));
+  await new Promise((ok, ng) => {
+    const tx = db.transaction('tiles', 'readwrite'), st = tx.objectStore('tiles');
+    blobs.forEach(([k, b]) => st.put(b, k));
+    tx.oncomplete = ok; tx.onerror = () => ng(tx.error);
+  });
+  blobs.forEach(([k, b]) => { if (sharp.has(k)) URL.revokeObjectURL(sharp.get(k)); sharp.set(k, URL.createObjectURL(b)); });
+  showSharp(); renderDeliver();
+  say(`くっきり写真、${blobs.length}マス、読み込みました`);
+}
+let rot = 0;
+function wpx(lat, lng) {
+  const n = 2 ** Z * TS, r = lat * Math.PI / 180;
+  return [(lng + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+}
+// 次の家が、進む向きの左右どちらか（分からないときは空）
+function sideOf(h) {
+  if (!pos || heading == null || pos.acc > 30) return '';
+  const dd = dist(pos, h); if (dd < 8) return '';
+  const rel = (((bearing(pos, h) - heading) % 360 + 540) % 360 - 180) * Math.PI / 180;
+  const lat = dd * Math.sin(rel), fwd = dd * Math.cos(rel);
+  if (fwd < 0 || Math.abs(lat) < 3) return '';
+  return lat < 0 ? '左' : '右';
+}
+// ---------- 3D（後ろ上から見る） ----------
+// 地面は航空写真（くっきり写真があればそれ）、建物は国土地理院の無料の地図データの形を立ち上げる。
+// 無料のデータには建物の高さがないので、種類で仮の高さを決める（普通の建物6m・堅ろう建物9m・高層20m）
+const G3 = {gl: null, prog: null, tex: {}, bld: {}, org: null, mpp: 0, ok: null, pending: false};
+function mvtDecode(buf) {
+  // 国土地理院のベクトルタイル（Mapbox Vector Tile）の「building」の形だけを取り出す
+  const b = new Uint8Array(buf); let p = 0;
+  const vint = () => { let r = 0, s = 0, c; do { c = b[p++]; r += (c & 127) * 2 ** s; s += 7; } while (c & 128); return r; };
+  const skip = w => { if (w === 0) vint(); else if (w === 1) p += 8; else if (w === 2) { const l = vint(); p += l; } else if (w === 5) p += 4; };
+  const out = []; out.roads = [];
+  while (p < b.length) {
+    const t = vint(), f = t >> 3, w = t & 7;
+    if (f !== 3 || w !== 2) { skip(w); continue; }
+    const lend = vint() + p; let name = '', ext = 4096; const feats = [], keys = [], vals = [];
+    while (p < lend) {
+      const t2 = vint(), f2 = t2 >> 3, w2 = t2 & 7;
+      if (f2 === 1 && w2 === 2) { const l = vint(); name = new TextDecoder().decode(b.subarray(p, p + l)); p += l; }
+      else if (f2 === 5 && w2 === 0) ext = vint();
+      else if (f2 === 3 && w2 === 2) { const l = vint(); keys.push(new TextDecoder().decode(b.subarray(p, p + l))); p += l; }
+      else if (f2 === 4 && w2 === 2) {
+        const vend = vint() + p; let v = null;
+        while (p < vend) { const t3 = vint(), f3 = t3 >> 3, w3 = t3 & 7;
+          if (w3 === 0) { const n = vint(); v = f3 === 6 ? ((n % 2) ? -(n + 1) / 2 : n / 2) : n; }
+          else if (f3 === 1 && w3 === 2) { const l = vint(); v = new TextDecoder().decode(b.subarray(p, p + l)); p += l; }
+          else skip(w3); }
+        vals.push(v);
+      }
+      else if (f2 === 2 && w2 === 2) {
+        const fend = vint() + p; let type = 0, tags = [], geom = [];
+        while (p < fend) { const t3 = vint(), f3 = t3 >> 3, w3 = t3 & 7;
+          if (f3 === 3 && w3 === 0) type = vint();
+          else if ((f3 === 2 || f3 === 4) && w3 === 2) { const e = vint() + p, a = []; while (p < e) a.push(vint()); if (f3 === 2) tags = a; else geom = a; }
+          else skip(w3); }
+        feats.push({type, tags, geom});
+      }
+      else skip(w2);
+    }
+    if (name !== 'building' && name !== 'road') continue;
+    feats.forEach(ft => {
+      if (name === 'building' ? ft.type !== 3 : ft.type !== 2) return;
+      const pr = {}; for (let i = 0; i + 1 < ft.tags.length; i += 2) pr[keys[ft.tags[i]]] = vals[ft.tags[i + 1]];
+      const rings = []; let x = 0, y = 0, ring = null, i = 0;
+      while (i < ft.geom.length) {
+        const c = ft.geom[i++], id = c & 7, n = c >> 3;
+        if (id === 7) { if (ring) rings.push(ring); ring = null; continue; }
+        for (let k = 0; k < n; k++) {
+          const dx = ft.geom[i++], dy = ft.geom[i++];
+          x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1);
+          if (id === 1) { if (ring) rings.push(ring); ring = []; }
+          ring.push([x / ext, y / ext]);
+        }
+      }
+      if (ring && ring.length) rings.push(ring);
+      if (name === 'road') out.roads.push(...rings); else out.push({code: pr.ftCode, rings});
+    });
+  }
+  return out;
+}
+function earcut2(pts) {
+  // 穴のない多角形を三角形に分ける（左回りの点の並び）
+  const n = pts.length, idx = [...Array(n).keys()], tri = [];
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 5000) {
+    let cut = false;
+    for (let k = 0; k < idx.length; k++) {
+      const i0 = idx[(k + idx.length - 1) % idx.length], i1 = idx[k], i2 = idx[(k + 1) % idx.length];
+      const a = pts[i0], bb = pts[i1], c = pts[i2];
+      if (cross(a, bb, c) <= 0) continue;
+      let ear = true;
+      for (const m of idx) if (m !== i0 && m !== i1 && m !== i2 && inside(pts[m], a, bb, c)) { ear = false; break; }
+      if (!ear) continue;
+      tri.push(i0, i1, i2); idx.splice(k, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) tri.push(idx[0], idx[1], idx[2]);
+  return tri;
+}
+// タイルの外にはみ出した部分を切り落とす（隣のタイルの分と重ならないように）
+function clipUnit(ring) {
+  let pts = ring;
+  const edges = [[p => p[0] >= 0, (a, b) => { const t = (0 - a[0]) / (b[0] - a[0]); return [0, a[1] + t * (b[1] - a[1])]; }],
+                 [p => p[0] <= 1, (a, b) => { const t = (1 - a[0]) / (b[0] - a[0]); return [1, a[1] + t * (b[1] - a[1])]; }],
+                 [p => p[1] >= 0, (a, b) => { const t = (0 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), 0]; }],
+                 [p => p[1] <= 1, (a, b) => { const t = (1 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), 1]; }]];
+  for (const [ins, cut] of edges) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[(i + pts.length - 1) % pts.length], b = pts[i];
+      if (ins(b)) { if (!ins(a)) out.push(cut(a, b)); out.push(b); } else if (ins(a)) out.push(cut(a, b));
+    }
+    pts = out; if (pts.length < 3) return [];
+  }
+  return pts;
+}
+function toM(lat, lng) { const [x, y] = wpx(lat, lng); return [(x - G3.org[0]) * G3.mpp, -(y - G3.org[1]) * G3.mpp]; }
+function g3Init() {
+  if (G3.ok !== null) return G3.ok;
+  const cv = $('gl'), gl = cv.getContext('webgl', {antialias: true});
+  if (!gl) return G3.ok = false;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec2 u;attribute vec3 c;uniform mat4 m;varying vec2 vu;varying vec3 vc;varying float d;void main(){gl_Position=m*vec4(p,1.);vu=u;vc=c;d=gl_Position.w;}'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D t;uniform float useT;varying vec2 vu;varying vec3 vc;varying float d;void main(){vec3 col=useT>.5?texture2D(t,vu).rgb*vc:vc;float f=clamp((d-150.)/250.,0.,.7);gl_FragColor=vec4(mix(col,vec3(.78,.84,.9),f),1.);}'));
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return G3.ok = false;
+  G3.gl = gl; G3.prog = pr;
+  G3.aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+  G3.loc = {p: gl.getAttribLocation(pr, 'p'), u: gl.getAttribLocation(pr, 'u'), c: gl.getAttribLocation(pr, 'c'), m: gl.getUniformLocation(pr, 'm'), useT: gl.getUniformLocation(pr, 'useT')};
+  G3.buf = gl.createBuffer();
+  return G3.ok = true;
+}
+function g3Tex(tx, ty) {
+  const k = tx + '/' + ty; let t = G3.tex[k];
+  if (t) return t.ready ? t.tex : null;
+  const gl = G3.gl; t = G3.tex[k] = {ready: false, tex: gl.createTexture()};
+  const im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+    // 斜めに見ても道路の線がガタガタにならないように、縮小用の画像（ミップマップ）と斜め方向の補正を使う
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (G3.aniso) gl.texParameterf(gl.TEXTURE_2D, G3.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(G3.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    t.ready = true; g3Again();
+  };
+  im.onerror = () => { delete G3.tex[k]; };
+  im.src = sharp.get(k) || (repoSharp.has(k) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
+  return null;
+}
+function g3Bld(bx, by) {
+  // z16のタイル1枚分の建物を立体にする。屋根の色は同じ範囲の航空写真（z16）から拾う
+  const k = bx + '/' + by; if (G3.bld[k]) return G3.bld[k].data;
+  G3.bld[k] = {data: null};
+  const pbf = fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/16/${bx}/${by}.pbf`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  const img = new Promise(ok => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try { const cv = document.createElement('canvas'); cv.width = cv.height = 256; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0); ok(cx.getImageData(0, 0, 256, 256).data); } catch (e) { ok(null); } };
+    im.onerror = () => ok(null);
+    im.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/16/${bx}/${by}.jpg`;
+  });
+  // 屋根に貼る写真：このタイルの範囲のz18の写真16枚（くっきり写真があればそれ）を1枚にまとめる
+  const comp = new Promise(ok => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const cx = cv.getContext('2d');
+    const f4 = 2 ** (Z - 16); let left = f4 * f4, good = 0;
+    for (let dx = 0; dx < f4; dx++) for (let dy = 0; dy < f4; dy++) {
+      const tx = bx * f4 + dx, ty = by * f4 + dy, kk = tx + '/' + ty, im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => { cx.drawImage(im, dx * 256, dy * 256, 256, 256); good++; if (--left === 0) ok(good ? cv : null); };
+      im.onerror = () => { if (--left === 0) ok(good ? cv : null); };
+      im.src = sharp.get(kk) || (repoSharp.has(kk) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
+    }
+  });
+  Promise.all([pbf, img, comp]).then(([buf, px, cv]) => {
+    if (!buf) return;
+    const v = [], rv = [], fv = [], s4 = 2 ** (Z - 16) * TS, SUN = [0.45, -0.55, 0.7];
+    const UV = (x, y) => [(x / G3.mpp + G3.org[0]) / s4 - bx, (-y / G3.mpp + G3.org[1]) / s4 - by];
+    const M = ([x, y]) => [((bx + x) * s4 - G3.org[0]) * G3.mpp, -((by + y) * s4 - G3.org[1]) * G3.mpp];
+    const shade = (n) => { const l = Math.hypot(...n) || 1; return 0.62 + 0.38 * Math.max(0, (n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) / l); };
+    const tri = (a, b, c, col) => {
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      if (n[2] < 0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+      const s = shade(n), cc = [col[0] * s, col[1] * s, col[2] * s], sw = 0.75 + 0.35 * (s - 0.62) / 0.38;
+      [a, b, c].forEach(p => { rv.push(...p, ...UV(p[0], p[1]), sw, sw, sw); fv.push(...p, 0, 0, ...cc); });
+    };
+    // 屋根の色：建物の中に入る写真の点の平均（少し明るさを整える）
+    const roofColor = ring => {
+      if (!px) return [0.55, 0.55, 0.58];
+      let x0 = 1, x1 = 0, y0 = 1, y1 = 0; ring.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+      let r = 0, g = 0, b = 0, n = 0;
+      const inPoly = (x, y) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+      for (let py = Math.floor(y0 * 256); py <= Math.ceil(y1 * 256); py++)
+        for (let pxx = Math.floor(x0 * 256); pxx <= Math.ceil(x1 * 256); pxx++) {
+          if (pxx < 0 || py < 0 || pxx > 255 || py > 255 || !inPoly((pxx + 0.5) / 256, (py + 0.5) / 256)) continue;
+          const o = (py * 256 + pxx) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; n++;
+        }
+      if (!n) { const cx = Math.min(255, Math.max(0, Math.round((x0 + x1) * 128))), cy = Math.min(255, Math.max(0, Math.round((y0 + y1) * 128))), o = (cy * 256 + cx) * 4; r = px[o]; g = px[o + 1]; b = px[o + 2]; n = 1; }
+      let c = [r / n / 255, g / n / 255, b / n / 255];
+      const m = (c[0] + c[1] + c[2]) / 3;   // 色を少しはっきりさせる
+      c = c.map(x => Math.min(1, Math.max(0, m + (x - m) * 1.35 + 0.04)));
+      return c;
+    };
+    const dec = mvtDecode(buf), polys = [], roads = [];
+    dec.roads.forEach(line => { for (let i = 1; i < line.length; i++) roads.push([...M(line[i - 1]), ...M(line[i])]); });
+    dec.forEach(f => {
+      const h = f.code === 3103 ? 20 : f.code === 3102 ? 9 : f.code === 3111 ? 3 : 6;
+      let ring = f.rings[0]; if (!ring || ring.length < 3) return;
+      const fst = ring[0], lst = ring[ring.length - 1];
+      if (fst[0] === lst[0] && fst[1] === lst[1]) ring = ring.slice(0, -1);
+      const clipped = ring.some(([x, y]) => x < 0 || x > 1 || y < 0 || y > 1);
+      ring = clipUnit(ring); if (ring.length < 3) return;
+      const roof = roofColor(ring);
+      const wallBase = [0.9 * 0.8 + roof[0] * 0.2, 0.88 * 0.8 + roof[1] * 0.2, 0.84 * 0.8 + roof[2] * 0.2];
+      let P = ring.map(M);
+      let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] * P[i][1] - P[i][0] * P[j][1]);
+      if (a < 0) P.reverse();
+      // ほぼ一直線の点や、ごく短い辺を省く
+      for (let pass = 0; pass < 3 && P.length > 3; pass++) {
+        P = P.filter((p, i) => {
+          const q = P[(i + P.length - 1) % P.length], r = P[(i + 1) % P.length];
+          const ux = p[0] - q[0], uy = p[1] - q[1], wx = r[0] - p[0], wy = r[1] - p[1];
+          const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
+          if (lu < 0.6) return false;
+          return Math.abs(ux * wy - uy * wx) / (lu * lw || 1) > 0.17;
+        });
+      }
+      if (P.length < 3) return;
+      polys.push({P, h});
+      // 壁
+      for (let i = 0; i < P.length; i++) {
+        const A = P[i], B = P[(i + 1) % P.length];
+        const n = [B[1] - A[1], -(B[0] - A[0]), 0], s = shade(n) * 0.95, c = wallBase.map(x => x * s);
+        v.push(A[0], A[1], 0, 0, 0, ...c, B[0], B[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c,
+               A[0], A[1], 0, 0, 0, ...c, B[0], B[1], h, 0, 0, ...c, A[0], A[1], h, 0, 0, ...c);
+      }
+      // 屋根：四角い家（切れていないもの）は寄棟、それ以外は平ら
+      const rect = !clipped && P.length === 4 && h <= 9 && P.every((p, i) => {
+        const q = P[(i + 3) % 4], r = P[(i + 1) % 4], ux = p[0] - q[0], uy = p[1] - q[1], wx = r[0] - p[0], wy = r[1] - p[1];
+        return Math.abs(ux * wx + uy * wy) / (Math.hypot(ux, uy) * Math.hypot(wx, wy) || 1) < 0.26;
+      });
+      if (rect) {
+        let [A, B, C, D] = P;
+        if (Math.hypot(B[0] - A[0], B[1] - A[1]) < Math.hypot(C[0] - B[0], C[1] - B[1])) [A, B, C, D] = [B, C, D, A];
+        const L = Math.hypot(B[0] - A[0], B[1] - A[1]) / 2, Wd = Math.hypot(C[0] - B[0], C[1] - B[1]) / 2;
+        const ux = (B[0] - A[0]) / (2 * L), uy = (B[1] - A[1]) / (2 * L);
+        const O = [(A[0] + B[0] + C[0] + D[0]) / 4, (A[1] + B[1] + C[1] + D[1]) / 4];
+        const e = Math.max(0, L - Wd), rz = h + Math.min(3.2, Wd * 0.55);
+        const R1 = [O[0] - ux * e, O[1] - uy * e, rz], R2 = [O[0] + ux * e, O[1] + uy * e, rz];
+        const a3 = [A[0], A[1], h], b3 = [B[0], B[1], h], c3 = [C[0], C[1], h], d3 = [D[0], D[1], h];
+        tri(a3, b3, R2, roof); tri(a3, R2, R1, roof);
+        tri(c3, d3, R1, roof); tri(c3, R1, R2, roof);
+        tri(b3, c3, R2, roof); tri(d3, a3, R1, roof);
+      } else {
+        const fl = roof.map(x => x * 0.96);
+        earcut2(P).forEach(i => { rv.push(P[i][0], P[i][1], h, ...UV(P[i][0], P[i][1]), 1, 1, 1); fv.push(P[i][0], P[i][1], h, 0, 0, ...fl); });
+      }
+    });
+    let tex = null;
+    if (cv) {
+      const gl = G3.gl; tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (G3.aniso) gl.texParameterf(gl.TEXTURE_2D, G3.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(G3.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    }
+    G3.bld[k].data = {walls: new Float32Array(v), roofs: new Float32Array(rv), flat: new Float32Array(fv), tex, polys, roads}; G3.gen = (G3.gen || 0) + 1; g3Again();
+  });
+  return null;
+}
+function g3Again() { if (G3.pending) return; G3.pending = true; requestAnimationFrame(() => { G3.pending = false; renderDeliver(); }); }
+function mat4mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+// 次の家を「道路から見る」カメラの位置を決める。
+// 家の点が入っている建物（なければ一番近い建物）を見つけ、その建物に一番近い道路の上から、建物の方を向く
+function houseCam(h) {
+  const key = h.lat + ',' + h.lng + ',' + (G3.gen || 0);
+  if (G3.camKey === key) return G3.cam;
+  const pin = toM(h.lat, h.lng), polys = [], roads = [];
+  for (const kk in G3.bld) { const d = G3.bld[kk].data; if (!d) continue; d.polys.forEach(q => polys.push(q)); d.roads.forEach(r => roads.push(r)); }
+  const segD = (p, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2)); const q = [a[0] + t * vx, a[1] + t * vy]; return [Math.hypot(p[0] - q[0], p[1] - q[1]), q]; };
+  const inside = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
+  let best = null, bd = 15;
+  polys.forEach(q => {
+    if (inside(pin, q.P)) { best = q; bd = 0; return; }
+    if (bd === 0) return;
+    for (let i = 0; i < q.P.length; i++) { const [dd] = segD(pin, q.P[i], q.P[(i + 1) % q.P.length]); if (dd < bd) { bd = dd; best = q; } }
+  });
+  const T = best ? [best.P.reduce((a, p) => a + p[0], 0) / best.P.length, best.P.reduce((a, p) => a + p[1], 0) / best.P.length] : pin;
+  let R = null, rd = 60;
+  roads.forEach(r => { const [dd, q] = segD(T, [r[0], r[1]], [r[2], r[3]]); if (dd < rd) { rd = dd; R = q; } });
+  if (!R && best && bd > 0) R = pin;   // 道路が見つからないときは、家の点（バイクを止めた所）を道路とみなす
+  let cam = null;
+  if (R && Math.hypot(R[0] - T[0], R[1] - T[1]) > 1.5) cam = {T, R, hb: best ? best.h : 6};
+  G3.camKey = key; G3.cam = cam;
+  return cam;
+}
+function render3D(c, hd, i, live, W, Hh) {
+  const gl = G3.gl, cv = $('gl'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+  if (!G3.org) { G3.org = wpx(c.lat, c.lng); G3.mpp = 156543.03 * Math.cos(c.lat * Math.PI / 180) / 2 ** Z / TS * 256; }
+  const [px, py] = toM(c.lat, c.lng), a = hd * Math.PI / 180, fx = Math.sin(a), fy = Math.cos(a);   // 配達中は自分、配達前は次の家
+  const k = Math.min(3, Math.max(1, +S.zoom || 1.6)), dbg = window.__g3cam || {}, back = (dbg.back ?? 70) / k, up = (dbg.up ?? 48) / k;
+  // 配達中は自分の後ろ上から少し先を見る（自分は画面の下寄り）。
+  // 配達前は道路から次の家を見る。道路が分からないときは、次の家を後ろ上から見る
+  let tx = live ? px + fx * 18 / k : px, ty = live ? py + fy * 18 / k : py, tz = 0, ex = px - fx * back, ey = py - fy * back, ez = up;
+  const cam = live ? null : houseCam(c);
+  if (cam) {
+    const zf = (dbg.zf ?? 1.6) / k, dx = cam.R[0] - cam.T[0], dy = cam.R[1] - cam.T[1], dl = Math.hypot(dx, dy);
+    tx = cam.T[0]; ty = cam.T[1]; tz = Math.min(cam.hb, 6) * 0.45;
+    // 道路の向こう側の少し上から、家を見下ろす（真横だと壁しか見えないので）。＋で近く・低く、－で遠く・高く
+    const off = 4 + 12 * zf, hi = 5 + 10 * zf;
+    ex = cam.R[0] + dx / dl * off; ey = cam.R[1] + dy / dl * off; ez = hi;
+  }
+  let zx = ex - tx, zy = ey - ty, zz = ez - tz; const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  let xx = -zy, xy = zx, xz = 0; const xl = Math.hypot(xx, xy); xx /= xl; xy /= xl;   // 右向き = up × z
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  const view = new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+    -(xx * ex + xy * ey + xz * ez), -(yx * ex + yy * ey + yz * ez), -(zx * ex + zy * ey + zz * ez), 1]);
+  const f = 1 / Math.tan(25 * Math.PI / 180), asp = W / Hh, n = 1, far = 900;
+  const proj = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + n) / (n - far), -1, 0, 0, 2 * far * n / (n - far), 0]);
+  const mvp = mat4mul(proj, view);
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(0.66, 0.78, 0.9, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.useProgram(G3.prog); gl.uniformMatrix4fv(G3.loc.m, false, mvp);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf);
+  const L = G3.loc, st = 32;
+  gl.enableVertexAttribArray(L.p); gl.enableVertexAttribArray(L.u); gl.enableVertexAttribArray(L.c);
+  const draw = (arr, useT) => {
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+    gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, st, 0); gl.vertexAttribPointer(L.u, 2, gl.FLOAT, false, st, 12); gl.vertexAttribPointer(L.c, 3, gl.FLOAT, false, st, 20);
+    gl.uniform1f(L.useT, useT ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, arr.length / 8);
+  };
+  // 地面：見える範囲の写真のマス
+  const [cwx, cwy] = wpx(c.lat, c.lng), R = 300 / G3.mpp;
+  const grey = [];
+  for (let gx = Math.floor((cwx - R) / TS); gx <= Math.floor((cwx + R) / TS); gx++)
+    for (let gy = Math.floor((cwy - R) / TS); gy <= Math.floor((cwy + R) / TS); gy++) {
+      const x0 = (gx * TS - G3.org[0]) * G3.mpp, x1 = x0 + TS * G3.mpp, y0 = -(gy * TS - G3.org[1]) * G3.mpp, y1 = y0 - TS * G3.mpp;
+      const t = g3Tex(gx, gy), cc = t ? [1, 1, 1] : [.5, .55, .5];
+      const q = [x0, y0, 0, 0, 0, ...cc, x1, y0, 0, 1, 0, ...cc, x1, y1, 0, 1, 1, ...cc,
+                 x0, y0, 0, 0, 0, ...cc, x1, y1, 0, 1, 1, ...cc, x0, y1, 0, 0, 1, ...cc];
+      if (t) { gl.bindTexture(gl.TEXTURE_2D, t); draw(new Float32Array(q), true); } else grey.push(...q);
+    }
+  if (grey.length) draw(new Float32Array(grey), false);
+  // 建物（z16のタイル）
+  const s4 = 2 ** (Z - 16) * TS;
+  for (let bx = Math.floor((cwx - R) / s4); bx <= Math.floor((cwx + R) / s4); bx++)
+    for (let by = Math.floor((cwy - R) / s4); by <= Math.floor((cwy + R) / s4); by++) {
+      const d = g3Bld(bx, by);
+      if (d) {
+        if (d.walls.length) draw(d.walls, false);
+        if (d.roofs.length) { if (d.tex) { gl.bindTexture(gl.TEXTURE_2D, d.tex); draw(d.roofs, true); } else draw(d.flat, false); }
+      }
+    }
+  // 番号と自分の印（HTMLで重ねる）
+  const proj2 = (x, y, z) => { const w = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15]; if (w < 1) return null;
+    return [(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / w * W / 2 + W / 2, Hh / 2 - (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / w * Hh / 2]; };
+  const lb = $('lbl'); lb.innerHTML = '';
+  H().forEach((o, j) => {
+    let [x, y] = toM(o.lat, o.lng); if (Math.hypot(x - px, y - py) > 250 && j !== i) return;
+    if (j === i && cam) [x, y] = cam.T;   // 次の家の番号は、その建物の真上に立てる
+    const top = proj2(x, y, j === i ? (cam ? cam.hb + 11 : 18) : 9), bot = proj2(x, y, j === i && cam ? cam.hb : 0); if (!top || !bot) return;
+    if (top[0] < -30 || top[0] > W + 30 || top[1] < -30 || top[1] > Hh + 30) return;
+    const d = document.createElement('div');
+    d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '') + (j === gpsNear && j !== i ? ' gps' : '');
+    d.style.left = top[0] + 'px'; d.style.top = top[1] + 'px';
+    d.innerHTML = `<i style="height:${Math.max(0, bot[1] - top[1])}px"></i><b>${j + 1}</b>`;
+    lb.appendChild(d);
+  });
+  const me = live ? proj2(...toM(pos.lat, pos.lng), 0) : null;
+  $('me3').hidden = !me; if (me) { $('me3').style.left = me[0] + 'px'; $('me3').style.top = me[1] + 'px'; }
+}
+
+function renderPhoto(i) {
+  const box = $('photo'), pv = $('pv'), hs = H(), h = hs[i];
+  if (!h || $('vDeliver').hidden) return;
+  box.hidden = false;
+  const W = box.clientWidth || 320, Hh = box.clientHeight || 320;
+  const live = running && pos && pos.acc <= 50;
+  // 画面のどこを「今の場所」にするか：配達中は自分（下から1/4）、配達前は次の家（真ん中）。向きは走っている方向が上
+  const c = live ? pos : h, ax = W / 2, ay = live ? Hh * 0.74 : Hh / 2;
+  let hd = live && heading != null ? heading : (live ? bearing(pos, h) : routeHeading(i));
+  if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
+  // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
+  let target = -hd; while (target - rot > 180) target -= 360; while (target - rot < -180) target += 360; rot = target;
+  // GPSの今の位置にいちばん近い家（40m以内）。地図に青い縁で出し、左下に「今ここ N軒目」と出す。
+  // 数えている次の家（緑）か、いま数えた家と同じなら青、ちがえば黄色で「次はM軒目」と並べる（合っているかひと目でわかる）
+  gpsNear = -1;
+  if (live) { let bd = 40; hs.forEach((o, j) => { const dj = dist(pos, o); if (dj < bd) { bd = dj; gpsNear = j; } }); }
+  const ga = $('gpsAt');
+  if (!live) ga.hidden = true;
+  else {
+    const ok = gpsNear < 0 || gpsNear === i || gpsNear === lastCount - 1;   // 家から離れているときは比べない
+    ga.hidden = false; ga.className = ok ? '' : 'ng';
+    ga.innerHTML = (gpsNear >= 0 ? `今ここ ${gpsNear + 1}軒目` : '今ここ 家から離れている') + (ok ? '' : `<small>数えている次の家は ${i + 1}軒目</small>`);
+  }
+  const use3d = S.view === '3d' && g3Init();
+  $('gl').hidden = !use3d; pv.hidden = use3d; $('lbl').hidden = !use3d; $('v3').textContent = use3d ? '真上' : '3D';
+  if (use3d) { $('me').hidden = true; $('acc').hidden = true; render3D(c, hd, i, live, W, Hh); }
+  else { $('me3').hidden = true;
+  const k = Math.min(3, Math.max(1, +S.zoom || 1.6));   // 拡大の倍率（＋－で変えられる）
+  pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg) scale(${k})`;
+  const [cx, cy] = wpx(c.lat, c.lng), R = Math.hypot(W, Hh) / k;
+  const want = {};
+  for (let tx = Math.floor((cx - R) / TS); tx <= Math.floor((cx + R) / TS); tx++)
+    for (let ty = Math.floor((cy - R) / TS); ty <= Math.floor((cy + R) / TS); ty++) {
+      const k = tx + '/' + ty; want[k] = 1;
+      let im = tiles[k];
+      if (!im) { im = tiles[k] = document.createElement('img'); im.alt = ''; im.onerror = () => { im.style.visibility = 'hidden'; }; pv.prepend(im); }
+      const src = sharp.get(k) || (repoSharp.has(k) ? `sharp/${Z}/${tx}/${ty}.jpg` : `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${Z}/${tx}/${ty}.jpg`);
+      if (im.dataset.src !== src) { im.dataset.src = src; im.style.visibility = ''; im.src = src; }
+      im.style.left = (tx * TS - cx) + 'px'; im.style.top = (ty * TS - cy) + 'px';
+    }
+  for (const k in tiles) if (!want[k]) { tiles[k].remove(); delete tiles[k]; }
+  pv.querySelectorAll('.hp').forEach(e => e.remove());
+  hs.forEach((o, j) => {
+    const [x, y] = wpx(o.lat, o.lng);
+    if (j !== i && Math.hypot(x - cx, y - cy) > R) return;
+    const d = document.createElement('div');
+    d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '') + (j === gpsNear && j !== i ? ' gps' : '');
+    d.style.left = (x - cx) + 'px'; d.style.top = (y - cy) + 'px';
+    // 次の家は、家の上に輪だけを置き、番号は少し上に浮かせる（家の写真を隠さない）
+    d.innerHTML = j === i ? `<span class="up" style="transform:rotate(${-rot}deg) scale(${1 / k})"><s></s><i></i><b>${j + 1}</b></span>`
+      : `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})">${j + 1}</b>`;
+    pv.appendChild(d);
+  });
+  let meOn = false;
+  if (live) {
+    const [rx, ry] = wpx(pos.lat, pos.lng), dx = rx - cx, dy = ry - cy, rr = rot * Math.PI / 180;
+    const sx = ax + k * (dx * Math.cos(rr) - dy * Math.sin(rr)), sy = ay + k * (dx * Math.sin(rr) + dy * Math.cos(rr));
+    meOn = sx > 0 && sx < W && sy > 0 && sy < Hh;
+    $('me').style.left = sx + 'px'; $('me').style.top = sy + 'px';
+    // GPSの誤差の円（この中のどこかにいる）
+    const ppm = k * Math.abs(wpx(pos.lat + 1 / 111000, pos.lng)[1] - ry), rad = Math.max(8, pos.acc * ppm);
+    const ac = $('acc'); ac.style.left = sx + 'px'; ac.style.top = sy + 'px'; ac.style.width = ac.style.height = 2 * rad + 'px';
+  }
+  $('me').hidden = !meOn; $('acc').hidden = !meOn;
+  }
+  // 次の家が進む方向のどっち側か（自分から見て）。すぐ近くでは向きがぶれるので出さない
+  let side = '';
+  if (live && heading != null) {
+    const dd = dist(pos, h);
+    if (dd >= 8) {
+      // 進む向きに対して横に何mずれているかで左右を決める（遠くても道の脇の家を「まっすぐ」にしない）
+      const rel = (((bearing(pos, h) - heading) % 360 + 540) % 360 - 180) * Math.PI / 180;
+      const lat = dd * Math.sin(rel), fwd = dd * Math.cos(rel);
+      side = fwd < -5 ? '後ろ' : Math.abs(lat) < 3 ? 'まっすぐ' : lat < 0 ? '◀ 左' : '右 ▶';
+      side += ` ${Math.round(dd)}m`;
+    }
+  }
+  $('side').textContent = side;
+}
+
+// ---------- 登録 ----------
+function listen(ms) {
+  return new Promise(res => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return res('');
+    let done = false, text = '';
+    const r = new SR(); r.lang = 'ja-JP'; r.interimResults = false; r.maxAlternatives = 1;
+    const fin = () => { if (done) return; done = true; try { r.stop(); } catch (e) {} res(text.trim()); };
+    r.onresult = e => { text = e.results[0][0].transcript; fin(); };
+    r.onerror = fin; r.onend = fin;
+    try { r.start(); } catch (e) { fin(); }
+    setTimeout(fin, ms);
+  });
+}
+// at: 入れる位置（省略で最後）。配達中に足した家は「今ここで配った」扱いにする
+async function register(at, btn, msgEl) {
+  startGPS();
+  if (!pos) { msgEl.textContent = 'GPS待ちです。数秒してからもう一度押してください。'; say('GPS待ち'); return; }
+  const here = {lat: pos.lat, lng: pos.lng};
+  if (at == null || at > H().length) at = H().length;
+  const n = at + 1;
+  btn.disabled = true;
+  msgEl.textContent = '呼び方をどうぞ…';
+  buzz(80);
+  const name = await listen(4000);
+  const h = {lat: here.lat, lng: here.lng, name: name || `新しい家${n}`, off: false};
+  H().splice(at, 0, h); save();
+  if (running) {
+    visited.splice(at, 0, true); reached.splice(at, 0, true); announced.splice(at, 0, true);
+    if (at <= idx) idx = at;   // 今いる家を「次」にして、離れたら元の次の家へ進む
+  }
+  btn.disabled = false;
+  msgEl.textContent = `${n}軒目に「${h.name}」を追加しました`;
+  say(`${n}軒目に、${h.name}、を追加`);
+  renderList(); renderDeliver();
+}
+
+// ---------- 自動登録：バイクが止まった場所を順番に記録 ----------
+let rec = false, stopSince = 0, stopTaken = false, stopAt = null;
+// 止まった場所から6m以上動いたら、ゆっくり動いていても「別の停車」とみなす（隣どうしの家のため）
+function recTick() {
+  if (!rec || !pos || pos.acc > 40) return;
+  const now = Date.now();
+  if (stopTaken && stopAt && dist(stopAt, pos) >= 6) { stopSince = 0; stopTaken = false; }
+  if (stillFor(2000)) {
+    if (!stopTaken) {
+      stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};
+      const last = H()[H().length - 1];
+      if (!last || dist(last, pos) >= 5) {
+        const n = H().length + 1;
+        H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
+        buzz(80); say(String(n));
+        $('recMsg').textContent = `${n}軒目を登録しました`;
+        renderList();
+      }
+    }
+  } else if (speed > 2.5) { stopSince = 0; stopTaken = false; }
+}
+// ---------- 振って登録／振って「配った」 ----------
+// iPhoneは動きセンサーの許可が要る（ボタンを押したときに聞く）
+let motionOK = false, peaks = [], lastShake = 0;
+function askMotion() {
+  if (motionOK) return;
+  const D = window.DeviceMotionEvent;
+  if (D && typeof D.requestPermission === 'function') {
+    D.requestPermission().then(r => { if (r === 'granted') listenMotion(); }).catch(() => {});
+  } else listenMotion();
+}
+function listenMotion() {
+  if (motionOK) return; motionOK = true;
+  window.addEventListener('devicemotion', e => {
+    const a = e.acceleration && e.acceleration.x != null ? e.acceleration : null;
+    if (!a) return;
+    const g = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    const now = Date.now();
+    if (g > 18 && (!peaks.length || now - peaks[peaks.length - 1] > 120)) peaks.push(now);
+    peaks = peaks.filter(t => now - t < 1200);
+    // 1.2秒以内に強く3回ふったら1回とみなす（段差の揺れでは反応しにくく）
+    if (peaks.length >= 3 && now - lastShake > 2000) { lastShake = now; peaks = []; onShake(); }
+  });
+}
+function onShake() {
+  if (!pos) { say('GPS待ち'); return; }
+  if (rec) {
+    const n = H().length + 1;
+    H().push({lat: pos.lat, lng: pos.lng, name: `${n}軒目`, off: false}); save();
+    stopTaken = true; stopAt = {lat: pos.lat, lng: pos.lng};   // 同じ停車で二重に登録しない
+    buzz(80); say(String(n));
+    $('recMsg').textContent = `${n}軒目を登録しました（ふって登録）`;
+    renderList();
+  } else if (running && idx < H().length) {
+    // 走っている最中の段差の揺れで数えないように、止まっているときだけ（ふって配った合図）
+    if (!(stillSince > 0 && stillFixes >= 2)) return;
+    const hs = H();
+    visited[idx] = true; reached[idx] = true;
+    dStopAt = {lat: pos.lat, lng: pos.lng};                    // 同じ停車で次の家まで数えない
+    buzz(80); lastCount = idx + 1;
+    idx = nextIdx(idx + 1);
+    if (idx >= hs.length) { say(`${lastCount}軒目。全部おわり。おつかれさまでした`); stopRun(); return; }
+    announced[idx] = true; say(`${lastCount}軒目。次、` + labelAt(idx));
+    renderDeliver();
+  }
+}
+function toggleRec() {
+  rec = !rec;
+  if (rec) {
+    if (running) stopRun();
+    stopSince = 0; stopTaken = false;
+    startGPS(); keepAwake(); say('自動登録スタート');
+    $('recBtn').textContent = '自動登録を止める'; $('recBtn').className = 'big rec';
+    $('recMsg').textContent = `登録中…ポケットに入れて、いつも通り配ってください。（版 ${VERSION}）`;
+  } else {
+    try { lock && lock.release(); } catch (e) {}
+    say(`登録おわり。${H().length}軒`);
+    $('recBtn').textContent = '自動登録をはじめる'; $('recBtn').className = 'big go';
+    $('recMsg').textContent = `${H().length}軒 登録されています。下の地図で余計な点を消してください。`;
+  }
+}
+
+// ---------- 地図 ----------
+let map = null, layer = null, fitted = -1;
+function renderMap() {
+  if (!window.L || $('vList').hidden) return;
+  if (!map) {
+    map = L.map('map', {zoomControl: true});
+    // 国土地理院の地図（Macで直接ファイルを開いても表示される）。右上で航空写真に切り替えられる
+    const gsi = (id, ext, maxN) => L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext}`,
+      {maxZoom: 20, maxNativeZoom: maxN, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'});
+    const std = gsi('std', 'png', 18), photo = gsi('seamlessphoto', 'jpg', 18);
+    std.addTo(map);
+    L.control.layers({'地図': std, '航空写真': photo}, null, {collapsed: false}).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    // 地図の何もないところを押すと「ここに家を追加」
+    map.on('click', e => {
+      const b = document.createElement('button'); b.textContent = 'ここに家を追加';
+      b.onclick = () => { map.closePopup(); addAt(e.latlng.lat, e.latlng.lng); };
+      L.popup().setLatLng(e.latlng).setContent(b).openOn(map);
+    });
+  }
+  layer.clearLayers(); markers = [];
+  const pts = H().map((h, i) => {
+    const m = L.marker([h.lat, h.lng], {draggable: true, icon: L.divIcon({className: 'pin' + (h.off ? ' off' : ''), html: String(i + 1) + (cnt(h) > 1 ? '×' + cnt(h) : ''), iconSize: [cnt(h) > 1 ? 40 : 28, 28]})});
+    m.on('click', () => pinMenu(i, m));
+    // 番号を長押しして引っぱると、その家の場所を動かせる
+    m.on('dragend', () => { const ll = m.getLatLng(); h.lat = ll.lat; h.lng = ll.lng; save(); buzz(40); renderList(); });
+    m.addTo(layer); markers.push(m);
+    return [h.lat, h.lng];
+  });
+  if (pts.length > 1) L.polyline(pts, {color: '#3ccf7a', weight: 2, opacity: .6}).addTo(layer);
+  if (fitted < 0 || (fitted === 0 && pts.length)) {   // 最初と、読み込み・全部消したあとだけ全体を表示。編集では地図を動かさない
+    fitted = pts.length;
+    if (pts.length) map.fitBounds(pts, {padding: [30, 30], maxZoom: 19});
+    else map.setView(pos ? [pos.lat, pos.lng] : [35.68, 139.76], pos ? 17 : 5);
+  }
+  setTimeout(() => map.invalidateSize(), 60);
+}
+// 道順がいちばん自然になる位置（前後の家の間で遠回りが一番少ないところ）に差し込む
+function addAt(lat, lng) {
+  const hs = H(), p = {lat, lng};
+  let at = hs.length;
+  if (hs.length) {
+    let best = dist(hs[hs.length - 1], p); at = hs.length;            // 最後に足す
+    if (dist(p, hs[0]) < best) { best = dist(p, hs[0]); at = 0; }     // 最初に足す
+    for (let i = 0; i + 1 < hs.length; i++) {
+      const extra = dist(hs[i], p) + dist(p, hs[i + 1]) - dist(hs[i], hs[i + 1]);
+      if (extra < best) { best = extra; at = i + 1; }
+    }
+  }
+  hs.splice(at, 0, {lat, lng, name: '新しい家', off: false});
+  if (running) {
+    visited.splice(at, 0, false); reached.splice(at, 0, false); announced.splice(at, 0, false);
+    if (at < idx) idx++;
+  }
+  save(); fitted = hs.length; buzz(40);
+  renderList(); renderDeliver();
+  $('countMsg').textContent = `${at + 1}軒目に追加しました。番号を引っぱると場所を直せます`;
+}
+// 地図の番号を押したら、その場で操作できる小さなメニューを出す（リストへは飛ばない）
+function pinMenu(i, m) {
+  const h = H()[i];
+  const box = document.createElement('div'); box.className = 'pinmenu';
+  const t = document.createElement('div'); t.className = 'pmt'; t.textContent = `${i + 1}. ${h.name}`;
+  const nm = document.createElement('input'); nm.type = 'text'; nm.value = h.name; nm.placeholder = '名前';
+  nm.onchange = () => { const v = nm.value.trim(); if (v) { h.name = v; save(); renderList(); } };
+  const b = (txt, fn, cls) => { const x = document.createElement('button'); x.textContent = txt; if (cls) x.className = cls; x.onclick = fn; return x; };
+  const row = document.createElement('div'); row.className = 'row';
+  let arm = false;
+  const del = b('削除', () => {
+    if (!arm) { arm = true; del.textContent = 'もう一度で削除'; return; }
+    map.closePopup(); H().splice(i, 1); save(); renderList(); renderDeliver();
+  }, 'stop');
+  row.append(
+    b(h.off ? '配る' : '休み', () => { h.off = !h.off; save(); renderList(); renderDeliver(); pinMenu(i, layerMarker(i)); }),
+    b(cnt(h) + '枚', () => { h.n = cnt(h) % 5 + 1; save(); renderList(); renderDeliver(); pinMenu(i, layerMarker(i)); }),
+    del);
+  box.append(t, nm, row);
+  L.popup({closeButton: true, autoPan: false}).setLatLng(m.getLatLng()).setContent(box).openOn(map);
+}
+let markers = [];
+const layerMarker = i => markers[i];
+function openItem(i) {
+  renderList();
+  const li = $('list').children[i];
+  if (!li) return;
+  li.scrollIntoView({block: 'center', behavior: 'smooth'});
+  more(i);
+}
+
+function renderList() {
+  const hs = H();
+  $('countMsg').textContent = hs.length ? `${hs.length}軒・${hs.filter(x => !x.off).reduce((t, x) => t + cnt(x), 0)}枚（休み・枚数は押して切り替え）` : 'まだありません。配る順番どおりに登録してください。';
+  const ol = $('list'); ol.textContent = '';
+  hs.forEach((h, i) => {
+    const li = document.createElement('li');
+    if (h.off) li.className = 'off';
+    if (running && i === idx) li.classList.add('cur');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = h.name;
+    const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
+    li.append(n, nm,
+      mk(h.off ? '配る' : '休み', () => { h.off = !h.off; save(); renderList(); renderDeliver(); }),
+      mk(cnt(h) + '枚', () => { h.n = cnt(h) % 5 + 1; save(); renderList(); renderDeliver(); }),
+      mk('名前', () => editName(i, nm)),
+      mk('…', () => more(i)));
+    ol.append(li);
+  });
+  renderMap();
+}
+function editName(i, el) {
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = H()[i].name;
+  el.replaceWith(inp); inp.focus();
+  const done = () => { const v = inp.value.trim(); if (v) { H()[i].name = v; save(); } renderList(); };
+  inp.onblur = done; inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+}
+let pendingDel = -1;
+function more(i) {
+  const li = $('list').children[i];
+  const box = document.createElement('div'); box.className = 'row'; box.style.width = '100%';
+  const b1 = document.createElement('button'); b1.textContent = '今の場所に直す';
+  b1.onclick = () => { if (pos) { H()[i].lat = pos.lat; H()[i].lng = pos.lng; save(); say('直しました'); } renderList(); };
+  const b2 = document.createElement('button'); b2.textContent = '削除'; b2.className = 'stop';
+  b2.onclick = () => {
+    if (pendingDel !== i) { pendingDel = i; b2.textContent = 'もう一度押すと削除'; return; }
+    pendingDel = -1; H().splice(i, 1); save(); renderList(); renderDeliver();
+  };
+  const b4 = document.createElement('button'); b4.textContent = '今の場所をこの前に追加';
+  b4.onclick = () => register(i, b4, $('regMsg'));
+  const b3 = document.createElement('button'); b3.textContent = '閉じる'; b3.onclick = renderList;
+  box.style.flexWrap = 'wrap';
+  box.append(b1, b4, b2, b3);
+  li.after(box);
+}
+
+// ---------- 設定 ----------
+function bindNum(id, key) {
+  $(id).value = S[key];
+  $(id).onchange = () => { const v = parseFloat($(id).value); if (v > 0) { S[key] = v; save(); } $(id).value = S[key]; };
+}
+bindNum('sAnn', 'ann'); bindNum('sNear', 'near'); bindNum('sRate', 'rate');
+// iPhoneでは共有メニューが出るので、AirDropでそのままMacへ送れる
+$('expBtn').onclick = async () => {
+  const name = 'haitatsu-' + new Date().toLocaleDateString('sv') + '.json';
+  const text = JSON.stringify(S, null, 1);
+  try {
+    const f = new File([text], name, {type: 'application/json'});
+    if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f]}); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = name; a.click();
+};
+$('impBtn').onclick = () => $('impFile').click();
+$('impFile').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    e.target.value = '';
+    if (d.kind === 'haitatsu-photos') { await importSharp(d); return; }
+    if (Array.isArray(d.houses)) { S = Object.assign(S, d); delete S.stopR; delete S.arr; save(); clearProg(); fitted = -1; renderList(); renderDeliver(); bindNum('sAnn','ann'); bindNum('sNear','near'); bindNum('sRate','rate'); }
+  } catch (err) {}
+};
+$('sharpClr').onclick = async () => {
+  try { const db = await idb(); await new Promise(ok => { const tx = db.transaction('tiles', 'readwrite'); tx.objectStore('tiles').clear(); tx.oncomplete = ok; }); } catch (e) {}
+  sharp.forEach(u => URL.revokeObjectURL(u)); sharp.clear(); showSharp(); renderDeliver();
+};
+let clrArm = false;
+$('clrBtn').onclick = () => {
+  if (!clrArm) { clrArm = true; $('clrBtn').textContent = 'もう一度押すと全部消えます'; return; }
+  clrArm = false; S.houses = []; save(); clearProg(); fitted = -1; $('clrBtn').textContent = '全部消す'; renderList(); renderDeliver();
+};
+
+// ---------- タブ ----------
+function switchTab(t) {
+  [['deliver', 'vDeliver', 'tabDeliver'], ['list', 'vList', 'tabList'], ['set', 'vSet', 'tabSet']].forEach(([k, v, b]) => {
+    $(v).hidden = k !== t; $(b).className = k === t ? 'on' : '';
+  });
+  if (t === 'list') { startGPS(); renderList(); }
+  if (t === 'deliver') renderDeliver();
+}
+$('tabDeliver').onclick = () => switchTab('deliver');
+$('tabList').onclick = () => switchTab('list');
+$('tabSet').onclick = () => switchTab('set');
+// 画面の高さが変わったら（Safariのツールバーの出し入れ、向きを変えたとき）写真を描き直す
+let resizeQ = false;
+addEventListener('resize', () => { if (resizeQ) return; resizeQ = true; requestAnimationFrame(() => { resizeQ = false; if (!$('vDeliver').hidden) renderDeliver(); }); });
+
+$('startBtn').onclick = () => { askMotion(); running ? stopRun() : startRun(); };
+const zoomBy = f => { S.zoom = Math.round(Math.min(3, Math.max(1, (+S.zoom || 1.6) * f)) * 10) / 10; save(); renderDeliver(); };
+$('zIn').onclick = () => zoomBy(1.25);
+$('v3').onclick = () => { S.view = S.view === '3d' ? 'top' : '3d'; save(); renderDeliver(); };
+$('zOut').onclick = () => zoomBy(0.8);
+$('freshBtn').onclick = () => { askMotion(); clearProg(); startRun(true); };
+$('backBtn').onclick = () => { if (running) goTo(idx - 1, true); };
+$('fwdBtn').onclick = () => { if (running) goTo(idx + 1, true); };
+$('sayBtn').onclick = () => { const h = H()[idx]; if (h) say('次、' + labelAt(idx)); };
+$('regBtn').onclick = () => register(null, $('regBtn'), $('regMsg'));
+$('recBtn').onclick = () => { askMotion(); toggleRec(); };
+$('addHereBtn').onclick = () => {
+  if (!running) { $('addMsg').textContent = '配達中に使うボタンです。'; return; }
+  register(idx, $('addHereBtn'), $('addMsg'));
+};
+$('alert').onclick = () => { $('alert').hidden = true; };
+
+renderDeliver();
+loadSharp(); loadRepoSharp();
+window.__test = {get said() { return said; }, get lastCount() { return lastCount; }, get visited() { return visited.slice(); }, cam: h => houseCam(h), G3, addAt: (a, b) => addAt(a, b), shake: () => onShake(), toggleRec, recTick: () => recTick(), S, step: () => step(), setPos: (p, v) => { pos = p; speed = v; trackStill(v, false); trackHeading(null); }, fix: (p, gs, t) => { pos = p; onFix(t, gs, null); }, startRun, get idx() { return idx; }};
+}
+</script>
+</body>
+</html>
