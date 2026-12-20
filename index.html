@@ -62,7 +62,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #lbl{position:absolute;inset:0;pointer-events:none;z-index:3}
 .hp3{position:absolute;width:0;height:0}
 .hp3 i{position:absolute;left:-1px;top:0;width:2px;background:rgba(255,255,255,.85)}
-.hp3 b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
+.hp3 b{position:absolute;transform:translate(-50%,-50%);min-width:30px;height:30px;padding:0 5px;border-radius:15px;background:rgba(0,0,0,.65);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 17px/1 -apple-system,sans-serif}
 .hp3.cur{z-index:2}.hp3.cur i{width:3px;left:-1.5px;background:var(--go)}.hp3.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
 .hp3.off b{background:var(--warn);color:#000}.hp3.done b{opacity:.45}
 #me3{position:absolute;width:0;height:0;z-index:4}
@@ -70,7 +70,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #zoomBox #v3{font-size:15px}
 #zoomBox button{min-height:0;width:44px;height:44px;padding:0;border-radius:22px;font-size:24px;font-weight:800;background:rgba(0,0,0,.6);border:2px solid #fff}
 #pv .hp{position:absolute;left:0;top:0;width:0;height:0}
-#pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 4px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 12px/1 -apple-system,sans-serif}
+#pv .hp b{position:absolute;transform:translate(-50%,-50%);min-width:30px;height:30px;padding:0 5px;border-radius:15px;background:rgba(0,0,0,.65);color:#fff;border:2px solid #fff;display:grid;place-items:center;font:800 17px/1 -apple-system,sans-serif}
 #pv .hp.cur b{min-width:40px;height:40px;border-radius:20px;background:var(--go);color:#062312;font-size:22px;border-width:3px;box-shadow:0 0 0 4px rgba(60,207,122,.35),0 2px 8px rgba(0,0,0,.6)}
 #pv .hp.cur{z-index:3}
 #pv .hp .up{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
@@ -80,6 +80,14 @@ button.rec{background:var(--bad);color:#fff;border:0}
 #pv .hp.off .up s{border-color:var(--warn)}#pv .hp.off .up i{background:var(--warn)}
 #pv .hp.off b{background:var(--warn);color:#000}
 #pv .hp.done b{opacity:.45}
+/* GPSでいちばん近い家：青い太い縁（今いる場所の家）。次の家（緑）と同じなら合っている */
+#pv .hp.gps b,.hp3.gps b{min-width:36px;height:36px;border-radius:18px;font-size:20px;background:#2f8cff;color:#fff;border:3px solid #fff;opacity:1;box-shadow:0 0 0 3px rgba(47,140,255,.45),0 2px 8px rgba(0,0,0,.6)}
+#pv .hp.gps{z-index:4}
+.hp3.gps{z-index:2}
+#acc{position:absolute;border-radius:50%;border:2px solid rgba(47,140,255,.9);background:rgba(47,140,255,.15);transform:translate(-50%,-50%);pointer-events:none;z-index:3}
+#gpsAt{position:absolute;left:6px;bottom:18px;z-index:6;padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.65);border:3px solid #2f8cff;color:#fff;font:800 22px/1.2 -apple-system,sans-serif;text-shadow:0 0 4px #000;pointer-events:none;white-space:nowrap}
+#gpsAt small{display:block;font-size:13px;font-weight:700;opacity:.9}
+#gpsAt.ng{border-color:var(--warn);background:rgba(80,50,0,.8)}
 #me{position:absolute;left:50%;width:0;height:0;z-index:4}
 #me::before{content:"";position:absolute;left:-13px;top:-22px;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:30px solid #2f8cff;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0,0,0,.7))}
 #photo .side:empty{display:none}
@@ -104,7 +112,7 @@ button.rec{background:var(--bad);color:#fff;border:0}
   <div class="card">
     <div id="nameRow"><span class="mute" id="nextLabel">次の家</span><div id="nextName">—</div></div>
     <div id="distRow"><span id="dist">—</span> <span class="mute" id="prog"></span><span class="mute" id="gps">GPS待ち</span></div>
-    <div id="photo" hidden><div id="pv"></div><canvas id="gl" hidden></canvas><div id="lbl"></div><div id="me3" hidden></div><div id="me" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="v3">3D</button><button id="zIn">＋</button><button id="zOut">－</button></div></div>
+    <div id="photo" hidden><div id="pv"></div><canvas id="gl" hidden></canvas><div id="lbl"></div><div id="me3" hidden></div><div id="acc" hidden></div><div id="me" hidden></div><div id="gpsAt" hidden></div><div class="side" id="side"></div><div class="attr">国土地理院</div><div id="zoomBox"><button id="v3">3D</button><button id="zIn">＋</button><button id="zOut">－</button></div></div>
   </div>
   <button id="startBtn" class="big go">配達スタート</button>
   <div class="row" id="freshRow" hidden><button id="freshBtn">最初の家から始める</button></div>
@@ -216,7 +224,7 @@ function trackStill(gs, same) {
   stillFixes++;
 }
 const stillFor = ms => stillSince > 0 && stillFixes >= 3 && Date.now() - stillSince >= ms;
-const VERSION = '12月21日-4';
+const VERSION = '12月21日-5';
 // 開いたときと画面に戻ったときに、新しい版が出ていないか確かめる。
 // 配達中・登録中でなければ自動で読み込み直す（家のデータは消えない）
 $('ver').textContent = '版 ' + VERSION;
@@ -473,7 +481,7 @@ function renderDeliver() {
 // 国土地理院の航空写真を、進んでいる向きが上になるように回して出す。自分の位置は下の方の青い矢印。
 // 次の家は緑の大きな番号、まわりの家は小さな番号。拡大はしない（ぼやけるので）。
 // 向きはGPSで動いた方向。止まっているときや配達前は、前の家から次の家へ向かう方向を使う
-let heading = null, headFrom = null;
+let heading = null, headFrom = null, gpsNear = -1;
 function bearing(a, b) {
   const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
   const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
@@ -898,7 +906,7 @@ function render3D(c, hd, i, live, W, Hh) {
     const top = proj2(x, y, j === i ? (cam ? cam.hb + 11 : 18) : 9), bot = proj2(x, y, j === i && cam ? cam.hb : 0); if (!top || !bot) return;
     if (top[0] < -30 || top[0] > W + 30 || top[1] < -30 || top[1] > Hh + 30) return;
     const d = document.createElement('div');
-    d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
+    d.className = 'hp3' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '') + (j === gpsNear && j !== i ? ' gps' : '');
     d.style.left = top[0] + 'px'; d.style.top = top[1] + 'px';
     d.innerHTML = `<i style="height:${Math.max(0, bot[1] - top[1])}px"></i><b>${j + 1}</b>`;
     lb.appendChild(d);
@@ -919,9 +927,20 @@ function renderPhoto(i) {
   if (live && heading == null && dist(pos, h) < 10) hd = routeHeading(i);
   // 回す角度は、前の角度から近い方へ（359°→1°で一回転しない）
   let target = -hd; while (target - rot > 180) target -= 360; while (target - rot < -180) target += 360; rot = target;
+  // GPSの今の位置にいちばん近い家（40m以内）。地図に青い縁で出し、左下に「今ここ N軒目」と出す。
+  // 数えている次の家（緑）か、いま数えた家と同じなら青、ちがえば黄色で「次はM軒目」と並べる（合っているかひと目でわかる）
+  gpsNear = -1;
+  if (live) { let bd = 40; hs.forEach((o, j) => { const dj = dist(pos, o); if (dj < bd) { bd = dj; gpsNear = j; } }); }
+  const ga = $('gpsAt');
+  if (!live) ga.hidden = true;
+  else {
+    const ok = gpsNear < 0 || gpsNear === i || gpsNear === lastCount - 1;   // 家から離れているときは比べない
+    ga.hidden = false; ga.className = ok ? '' : 'ng';
+    ga.innerHTML = (gpsNear >= 0 ? `今ここ ${gpsNear + 1}軒目` : '今ここ 家から離れている') + (ok ? '' : `<small>数えている次の家は ${i + 1}軒目</small>`);
+  }
   const use3d = S.view === '3d' && g3Init();
   $('gl').hidden = !use3d; pv.hidden = use3d; $('lbl').hidden = !use3d; $('v3').textContent = use3d ? '真上' : '3D';
-  if (use3d) { $('me').hidden = true; render3D(c, hd, i, live, W, Hh); }
+  if (use3d) { $('me').hidden = true; $('acc').hidden = true; render3D(c, hd, i, live, W, Hh); }
   else { $('me3').hidden = true;
   const k = Math.min(3, Math.max(1, +S.zoom || 1.6));   // 拡大の倍率（＋－で変えられる）
   pv.style.transform = `translate(${ax}px,${ay}px) rotate(${rot}deg) scale(${k})`;
@@ -942,11 +961,12 @@ function renderPhoto(i) {
     const [x, y] = wpx(o.lat, o.lng);
     if (j !== i && Math.hypot(x - cx, y - cy) > R) return;
     const d = document.createElement('div');
-    d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '');
+    d.className = 'hp' + (j === i ? ' cur' : '') + (o.off ? ' off' : '') + (running && visited[j] && j !== i ? ' done' : '') + (j === gpsNear && j !== i ? ' gps' : '');
     d.style.left = (x - cx) + 'px'; d.style.top = (y - cy) + 'px';
     // 次の家は、家の上に輪だけを置き、番号は少し上に浮かせる（家の写真を隠さない）
     d.innerHTML = j === i ? `<span class="up" style="transform:rotate(${-rot}deg) scale(${1 / k})"><s></s><i></i><b>${j + 1}</b></span>`
-      : `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})">${j + 1}</b>`;
+      // GPSでいちばん近い家（青）は、自分の矢印に隠れないよう、番号を右上に少しずらす
+      : `<b style="transform:translate(-50%,-50%) rotate(${-rot}deg) scale(${1 / k})${j === gpsNear ? ' translate(30px,-30px)' : ''}">${j + 1}</b>`;
     pv.appendChild(d);
   });
   let meOn = false;
@@ -955,8 +975,11 @@ function renderPhoto(i) {
     const sx = ax + k * (dx * Math.cos(rr) - dy * Math.sin(rr)), sy = ay + k * (dx * Math.sin(rr) + dy * Math.cos(rr));
     meOn = sx > 0 && sx < W && sy > 0 && sy < Hh;
     $('me').style.left = sx + 'px'; $('me').style.top = sy + 'px';
+    // GPSの誤差の円（この中のどこかにいる）
+    const ppm = k * Math.abs(wpx(pos.lat + 1 / 111000, pos.lng)[1] - ry), rad = Math.max(8, pos.acc * ppm);
+    const ac = $('acc'); ac.style.left = sx + 'px'; ac.style.top = sy + 'px'; ac.style.width = ac.style.height = 2 * rad + 'px';
   }
-  $('me').hidden = !meOn;
+  $('me').hidden = !meOn; $('acc').hidden = !meOn;
   }
   // 次の家が進む方向のどっち側か（自分から見て）。すぐ近くでは向きがぶれるので出さない
   let side = '';
