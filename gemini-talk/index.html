@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>つむぎと話す</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>つむぎと話す</h1>
+  <button id="openSettings" class="icon" aria-label="設定">⚙︎</button>
+</header>
+
+<main id="log" aria-live="polite"></main>
+
+<footer>
+  <div id="status" class="status">マイクを押して話しかけてね</div>
+  <div class="controls">
+    <label class="toggle"><input type="checkbox" id="handsfree"> 続けて聞く</label>
+    <button id="mic" class="mic" aria-label="話す"><span class="dot"></span></button>
+    <button id="stop" class="icon" aria-label="止める">■</button>
+  </div>
+  <form id="typeForm" class="type">
+    <input id="typeInput" type="text" placeholder="文字で送る" autocomplete="off">
+    <button type="submit">送る</button>
+  </form>
+</footer>
+
+<dialog id="settings">
+  <form method="dialog" class="settings">
+    <h2>設定</h2>
+    <label>Gemini API キー（この端末にだけ保存）
+      <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AI Studio で取得したキー">
+    </label>
+    <label>モデル
+      <span class="row"><select id="model"></select><button type="button" id="loadModels">一覧を取得</button></span>
+    </label>
+    <label>キャラ設定（システムプロンプト）
+      <textarea id="systemPrompt" rows="7"></textarea>
+    </label>
+    <button type="button" id="resetPrompt" class="link">キャラ設定を初期値に戻す</button>
+    <label>読み上げエンジン
+      <select id="ttsEngine"></select>
+    </label>
+    <label>声
+      <select id="voice"></select>
+    </label>
+    <label>話す速さ <output id="rateOut"></output>
+      <input id="rate" type="range" min="0.7" max="1.6" step="0.05">
+    </label>
+    <button type="button" id="clearLog" class="link danger">会話をリセット</button>
+    <menu><button value="close">閉じる</button></menu>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
